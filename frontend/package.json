@@ -15,7 +15,7 @@
     "@pinia/nuxt": "^0.11.3",
     "@vueuse/core": "^12.8.2",
     "lucide-vue-next": "^0.477.0",
-    "nuxt": "^3.21.11",
+    "nuxt": "^4.7.1",
     "pinia": "^3.0.4",
     "vue": "^3.5.40",
     "vue-router": "^4.5.0"
