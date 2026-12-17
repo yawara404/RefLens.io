@@ -63,6 +63,7 @@ function selectAll() {
 
 async function handleImport() {
   if (!selectedMediaIds.value.length || !props.boardId) return
+  const boardId = props.boardId
   isImporting.value = true
 
   const selectedPosts = mediaList.value.filter(m => selectedMediaIds.value.includes(m.id))
@@ -71,14 +72,13 @@ async function handleImport() {
     await $fetch(`${apiBase.value}/instagram/import`, {
       method: 'POST',
       body: {
-        board_id: props.boardId,
+        board_id: boardId,
         media_urls: selectedPosts.map(p => p.media_url),
         captions: selectedPosts.map(p => p.caption || 'Instagram Reference'),
       },
     })
-    await boardStore.loadBoard(props.boardId)
+    if (await boardStore.reloadCurrentBoard(boardId)) emit('imported')
     toast.success(`${selectedPosts.length} 件の投稿を取り込みました`)
-    emit('imported')
     emit('close')
     selectedMediaIds.value = []
   } catch (e: any) {

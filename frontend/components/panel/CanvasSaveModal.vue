@@ -6,11 +6,14 @@ import { useToast } from '~/composables/useToast'
 import { useMediaUrl } from '~/composables/useMediaUrl'
 import FolderSelectDropdown from '~/components/ui/FolderSelectDropdown.vue'
 import { useDialogA11y } from '~/composables/useDialogA11y'
+import type { Board } from '~/types'
 import { formatFolderLabel } from '~/utils/folders'
 
 const props = defineProps<{
   isOpen: boolean
   boardId: string
+  board?: Board | null
+  beforeBoardDelete?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -22,9 +25,6 @@ const boardStore = useBoardStore()
 const toast = useToast()
 const { resolveMediaUrl } = useMediaUrl()
 
-// Esc で閉じる / 背景スクロールを止める
-const { dialogRef } = useDialogA11y(toRef(props, 'isOpen'), () => emit('close'))
-
 // 保存先モード: 'new' (新規フォルダ作成 - デフォルト) | 'existing' (既存フォルダ選択)
 const saveMode = ref<'new' | 'existing'>('new')
 const newFolderName = ref('')
@@ -33,13 +33,21 @@ const targetScope = ref<'all' | 'selected'>('all')
 const isSaving = ref(false)
 const newFolderInputRef = ref<HTMLInputElement | null>(null)
 
-const hasSelection = computed(() => boardStore.selectedItemIds.length > 0)
+function close() {
+  if (!isSaving.value) emit('close')
+}
+
+const { dialogRef } = useDialogA11y(toRef(props, 'isOpen'), close)
+
+const isCurrentBoard = computed(() => props.boardId === boardStore.currentBoard?.id)
+const boardItems = computed(() => isCurrentBoard.value ? boardStore.items : (props.board?.items ?? []))
+const hasSelection = computed(() => isCurrentBoard.value && boardStore.selectedItemIds.length > 0)
 
 const targetItems = computed(() => {
   if (targetScope.value === 'selected' && hasSelection.value) {
     return boardStore.selectedItems
   }
-  return boardStore.items
+  return boardItems.value
 })
 
 const previewThumbs = computed(() => {
@@ -55,9 +63,9 @@ watch(
   (open) => {
     if (open) {
       saveMode.value = 'new'
-      const baseTitle = boardStore.currentBoard?.title?.trim()
+      const baseTitle = (isCurrentBoard.value ? boardStore.currentBoard?.title : props.board?.title)?.trim()
       newFolderName.value = baseTitle || '新規フォルダ'
-      targetScope.value = hasSelection.value ? 'selected' : 'all'
+      targetScope.value = hasSelection.value && !props.beforeBoardDelete ? 'selected' : 'all'
       nextTick(() => {
         newFolderInputRef.value?.focus()
         newFolderInputRef.value?.select()
@@ -68,6 +76,7 @@ watch(
 )
 
 async function handleSave() {
+  if (isSaving.value) return
   if (!targetItems.value.length) {
     toast.error('保存する資料がありません')
     return
@@ -89,13 +98,18 @@ async function handleSave() {
   const itemIds = targetScope.value === 'selected' && hasSelection.value
     ? boardStore.selectedItemIds
     : [] // empty means all items on board
+  const boardId = props.boardId
+  const itemCount = targetItems.value.length
 
-  const success = await boardStore.saveCanvasItemsToFolder(itemIds, folder)
+  const success = await boardStore.saveCanvasItemsToFolder(itemIds, folder, {
+    boardId,
+    preserveOnBoardDelete: props.beforeBoardDelete,
+  })
   isSaving.value = false
 
-  if (success) {
-    emit('saved', targetItems.value.length, folder)
-    emit('close')
+  if (success && props.isOpen && props.boardId === boardId) {
+    emit('saved', itemCount, folder)
+    close()
   }
 }
 </script>
@@ -105,7 +119,7 @@ async function handleSave() {
     <div
       v-if="isOpen"
       class="fixed inset-0 z-[75] flex items-end sm:items-center justify-center p-2 sm:p-4 scrim animate-fade-in"
-      @click.self="emit('close')"
+      @click.self="close"
     >
       <div
         ref="dialogRef"
@@ -129,7 +143,8 @@ async function handleSave() {
             type="button"
             class="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors"
             aria-label="閉じる"
-            @click="emit('close')"
+            :disabled="isSaving"
+            @click="close"
           >
             <X class="w-4 h-4" />
           </button>
@@ -160,7 +175,7 @@ async function handleSave() {
                 @click="targetScope = 'all'"
               >
                 <span>キャンバスの全資料</span>
-                <span class="text-[11px] opacity-80 font-mono">{{ boardStore.items.length }}件</span>
+                <span class="text-[11px] opacity-80 font-mono">{{ boardItems.length }}件</span>
               </button>
             </div>
           </div>
@@ -263,7 +278,8 @@ async function handleSave() {
             <button
               type="button"
               class="px-4 py-2 rounded-xl text-xs font-semibold text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors"
-              @click="emit('close')"
+              :disabled="isSaving"
+              @click="close"
             >
               キャンセル
             </button>

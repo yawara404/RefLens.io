@@ -46,6 +46,23 @@ function handleMobileToggle() {
   }
 }
 
+/**
+ * ロゴクリック時の挙動。
+ * - 別ページにいるとき: NuxtLink に任せてトップ（/）へ遷移する
+ * - すでにトップページにいるとき: 同じ URL への遷移ではスクロールが戻らないため、
+ *   ページ先頭までスクロールを戻す（メインスクロール領域 + window の両方）
+ */
+function handleLogoClick() {
+  mobileNav.close()
+  if (route.path !== '/') return
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const behavior: ScrollBehavior = reduceMotion ? 'auto' : 'smooth'
+
+  document.getElementById('main-content')?.scrollTo({ top: 0, behavior })
+  window.scrollTo({ top: 0, behavior })
+}
+
 const navItems = computed(() =>
   NAV_ITEMS.map(item => ({
     ...item,
@@ -76,7 +93,13 @@ watch(() => route.fullPath, () => {
         <Menu v-else class="w-5 h-5" />
       </button>
 
-      <NuxtLink to="/" class="flex items-center gap-2 min-w-0" aria-label="RefLens.io ホーム" @click="mobileNav.close()">
+      <NuxtLink
+        to="/"
+        class="flex items-center gap-2 min-w-0"
+        aria-label="RefLens.io ホーム"
+        title="トップへ戻る"
+        @click="handleLogoClick"
+      >
         <div class="w-8 h-8 rounded-xl bg-brand text-brand-fg flex items-center justify-center shrink-0">
           <Compass class="w-4 h-4 stroke-[2.5]" />
         </div>

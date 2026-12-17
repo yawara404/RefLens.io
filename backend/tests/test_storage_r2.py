@@ -426,6 +426,74 @@ class StorageApiIntegrationTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("uploads/board-only.png", self.fake_r2.buckets["reflens-io"])
 
+    def test_bulk_save_before_board_delete_preserves_saved_bookmark_and_image(self):
+        with self.TestingSession() as db:
+            for name in ("saved", "unsaved"):
+                stored = storage.save_bytes_sync(f"{name}.png", _make_png_bytes())
+                db.add(MediaItem(id=name, user_id=self.user_id, board_id=self.board_id, file_path=stored))
+                db.add(CanvasItem(id=f"{name}-placement", board_id=self.board_id, media_item_id=name))
+            db.commit()
+
+        path = f"/api/v1/boards/{self.board_id}"
+        response = self.client.post(path + "/save-to-folder", json={
+            "folder_name": "Keepers",
+            "item_ids": ["saved-placement"],
+            "preserve_on_board_delete": True,
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["media_ids"], ["saved"])
+        self.assertEqual(len(self.client.get(path).json()["items"]), 2)
+
+        with patch.object(settings, "BASE_DIR", Path(self.tmp_dir.name)):
+            response = self.client.delete(path)
+        self.assertEqual(response.status_code, 200, response.text)
+
+        response = self.client.get("/api/v1/bookmarks/", params={"folder_name": "Keepers"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([item["id"] for item in response.json()], ["saved"])
+        self.assertEqual(self.client.get("/uploads/saved.png").status_code, 200)
+        self.assertNotIn("uploads/unsaved.png", self.fake_r2.buckets["reflens-io"])
+        with self.TestingSession() as db:
+            self.assertIsNone(db.get(CanvasItem, "saved-placement"))
+
+    def test_batch_bookmark_placement_checks_ownership_and_preserves_order(self):
+        with self.TestingSession() as db:
+            other = User(email="other-placement@example.com", username="Other user")
+            db.add(other)
+            db.flush()
+            db.add_all([
+                MediaItem(id="first-bookmark", user_id=self.user_id, file_path="/uploads/first.png"),
+                MediaItem(id="second-bookmark", user_id=self.user_id, file_path="/uploads/second.png"),
+                MediaItem(id="other-bookmark", user_id=other.id, file_path="/uploads/other.png"),
+            ])
+            db.commit()
+
+        path = "/api/v1/bookmarks/place-on-board/batch"
+        placements = [
+            {"bookmark_id": "second-bookmark", "pos_x": 25, "pos_y": 40},
+            {"bookmark_id": "first-bookmark", "pos_x": 409, "pos_y": 40},
+        ]
+        failed = self.client.post(path, json={
+            "board_id": self.board_id,
+            "placements": [*placements, {"bookmark_id": "other-bookmark"}],
+        })
+        self.assertEqual(failed.status_code, 404)
+        self.assertEqual(self.client.get(f"/api/v1/boards/{self.board_id}").json()["items"], [])
+
+        response = self.client.post(path, json={
+            "board_id": self.board_id,
+            "placements": [*placements, {"bookmark_id": "second-bookmark"}],
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        items = response.json()["items"]
+        self.assertEqual([item["media_item_id"] for item in items], ["second-bookmark", "first-bookmark"])
+        self.assertEqual([item["pos_x"] for item in items], [25, 409])
+        self.assertLess(items[0]["z_index"], items[1]["z_index"])
+        self.assertEqual(
+            [item["id"] for item in self.client.get(f"/api/v1/boards/{self.board_id}").json()["items"]],
+            [item["id"] for item in items],
+        )
+
     def test_bookmark_add_saves_to_r2_and_batch_delete_cleans_up(self):
         img_bytes = _make_png_bytes(40, 30, (90, 200, 140))
 

@@ -43,6 +43,20 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    """API・画像配信にも最低限のセキュリティヘッダーを付与する。"""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault(
+        "Permissions-Policy",
+        "camera=(), microphone=(), geolocation=(), payment=()",
+    )
+    return response
+
 # Uploaded images delivery (local cache + Cloudflare R2 fallback)
 #
 # root_path を指定したASGI app では、Starlette はルート照合時に scope["path"] から

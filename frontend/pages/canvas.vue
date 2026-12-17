@@ -33,6 +33,7 @@ onMounted(openCanvas)
 
 <template>
   <div class="min-h-screen bg-canvas-bg flex flex-col items-center justify-center gap-4 text-ink-subtle text-sm px-5 text-center">
+    <h1 class="sr-only">キャンバスを開いています</h1>
     <p>{{ error || 'キャンバスを開いています...' }}</p>
     <button v-if="error" type="button" class="rounded-lg bg-brand px-4 py-2 text-brand-fg font-semibold disabled:opacity-50" :disabled="loading" @click="openCanvas">
       再試行

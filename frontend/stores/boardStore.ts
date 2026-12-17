@@ -6,6 +6,7 @@ import { useBackendUrl } from '~/composables/useBackendUrl'
 const HISTORY_LIMIT = 30
 // 同一ストアの保存を直列化し、遅い古いリクエストによる上書きを防ぐ。
 const canvasSaveQueues = new WeakMap<object, Promise<boolean>>()
+const canvasDeletions = new WeakMap<object, Promise<void>>()
 
 export const useBoardStore = defineStore('board', {
   state: () => ({
@@ -15,6 +16,7 @@ export const useBoardStore = defineStore('board', {
     searchQuery: '',
     searchPredictedTags: [] as string[],
     isSaving: false,
+    isDeletingItems: false,
     isLoading: false,
     boardRequestSeq: 0,
     hasUnsavedChanges: false,
@@ -27,6 +29,8 @@ export const useBoardStore = defineStore('board', {
     selectedFolder: 'All References',
     selectedSourceType: 'all',
     isBrowserOpen: false,
+    /** Cmd/Ctrl+A などの一括選択をどちらの領域に適用するか */
+    selectionTarget: 'canvas' as 'canvas' | 'browser',
     quickLookItem: null as BookmarkItem | null,
     isAddingBookmark: false,
 
@@ -158,11 +162,60 @@ export const useBoardStore = defineStore('board', {
     // -------------------------------------------------------------
     // ボード
     // -------------------------------------------------------------
+    fetchBoardTabs() {
+      return $fetch<Pick<Board, 'id' | 'title'>[]>(this.api('/boards/'))
+    },
+
+    fetchBoard(boardId: string) {
+      return $fetch<Board>(this.api(`/boards/${boardId}`))
+    },
+
+    createBoard(title: string) {
+      return $fetch<Pick<Board, 'id' | 'title'>>(this.api('/boards/'), {
+        method: 'POST',
+        body: { title },
+      })
+    },
+
+    async deleteBoard(boardId: string) {
+      try {
+        await $fetch(this.api(`/boards/${boardId}`), { method: 'DELETE' })
+        // 削除したボードを開いていた場合は、古い状態が残らないよう即座に破棄する。
+        if (this.currentBoard?.id === boardId) {
+          this.boardRequestSeq++
+          this.currentBoard = null
+          this.items = []
+          this.selectedItemIds = []
+          this.history = []
+          this.historyIndex = -1
+          this.hasUnsavedChanges = false
+          this.isSaving = false
+          this.quickLookItem = null
+        }
+        return true
+      } catch (error: any) {
+        console.error('Delete board failed:', error)
+        useToast().error('キャンバスを削除できませんでした', error?.data?.detail || error?.message)
+        return false
+      }
+    },
+
+    resetWorkspace() {
+      this.boardRequestSeq++
+      this.currentBoard = null
+      this.items = []
+      this.clearSelection()
+      this.history = []
+      this.historyIndex = -1
+      this.isLoading = false
+      this.hasUnsavedChanges = false
+    },
+
     async loadBoard(boardId: string): Promise<Board | null> {
       const requestSeq = ++this.boardRequestSeq
       this.isLoading = true
       try {
-        const res = await $fetch<Board>(this.api(`/boards/${boardId}`))
+        const res = await this.fetchBoard(boardId)
         if (requestSeq !== this.boardRequestSeq) return null
         this.currentBoard = res
         this.items = res.items || []
@@ -181,11 +234,16 @@ export const useBoardStore = defineStore('board', {
       }
     },
 
+    reloadCurrentBoard(boardId: string) {
+      if (this.currentBoard?.id === boardId && !this.isLoading) return this.loadBoard(boardId)
+    },
+
     /** 最初のボード（無ければ作成）を開く。Manager/View からの遷移用。 */
     async loadFirstBoard(): Promise<Board | null> {
+      const boardRequest = this.boardRequestSeq
       try {
-        const boards = await $fetch<{ id: string }[]>(this.api('/boards/'))
-        if (!boards?.length) return null
+        const boards = await this.fetchBoardTabs()
+        if (this.boardRequestSeq !== boardRequest || !boards?.length) return null
         return await this.loadBoard(boards[0].id)
       } catch (e) {
         console.error('Failed to load first board:', e)
@@ -222,7 +280,9 @@ export const useBoardStore = defineStore('board', {
       }
       this.isSaving = true
       const previous = canvasSaveQueues.get(this) || Promise.resolve(true)
+      const deletion = canvasDeletions.get(this)
       const save = previous.then(async () => {
+        if (deletion) await deletion
         // ボードを切り替えた後は、待機していた保存を送らない。
         if (this.currentBoard?.id !== boardId) return false
         try {
@@ -375,6 +435,8 @@ export const useBoardStore = defineStore('board', {
     ) {
       const trimmed = url.trim()
       if (!trimmed) return null
+      const boardId = placeOnCanvas ? this.currentBoard?.id : undefined
+      const boardRequest = this.boardRequestSeq
 
       this.isAddingBookmark = true
       try {
@@ -387,7 +449,7 @@ export const useBoardStore = defineStore('board', {
           body: {
             url: trimmed,
             folder_name: folderName || this.selectedFolder,
-            board_id: placeOnCanvas && this.currentBoard ? this.currentBoard.id : undefined,
+            board_id: boardId,
             pos_x: worldX,
             pos_y: worldY,
           },
@@ -396,8 +458,8 @@ export const useBoardStore = defineStore('board', {
         await this.fetchBookmarks()
         await this.fetchFolders()
 
-        if (placeOnCanvas && this.currentBoard) {
-          await this.loadBoard(this.currentBoard.id)
+        if (boardId && this.boardRequestSeq === boardRequest) {
+          await this.loadBoard(boardId)
         }
         return res
       } catch (e: any) {
@@ -430,6 +492,8 @@ export const useBoardStore = defineStore('board', {
 
     async placeBookmarkOnBoard(bookmarkId: string, worldX?: number, worldY?: number) {
       if (!this.currentBoard) return
+      const boardId = this.currentBoard.id
+      const boardRequest = this.boardRequestSeq
       const coords = this.getNextPlacementCoords(worldX, worldY)
       try {
         const res = await $fetch<{ success: boolean; item: CanvasItem }>(
@@ -437,14 +501,14 @@ export const useBoardStore = defineStore('board', {
           {
             method: 'POST',
             body: {
-              board_id: this.currentBoard.id,
+              board_id: boardId,
               bookmark_id: bookmarkId,
               pos_x: coords.x,
               pos_y: coords.y,
             },
           }
         )
-        if (res?.item) {
+        if (res?.item && this.boardRequestSeq === boardRequest) {
           this.items.push(res.item)
           this.selectedItemIds = [res.item.id]
           this.recordHistory()
@@ -452,6 +516,38 @@ export const useBoardStore = defineStore('board', {
         }
       } catch (e: any) {
         useToast().error('キャンバスへの配置に失敗しました', (e as any)?.data?.detail || (e as any)?.message)
+      }
+    },
+
+    async placeBookmarksOnBoard(bookmarkIds: string[], boardId: string): Promise<CanvasItem[]> {
+      if (this.currentBoard?.id !== boardId || !bookmarkIds.length) return []
+      const boardRequest = this.boardRequestSeq
+      const ids = [...new Set(bookmarkIds)]
+      const columns = Math.ceil(Math.sqrt(ids.length))
+      const rows = Math.ceil(ids.length / columns)
+      const spacing = 384
+      const left = this.viewportCenter.x - (columns * spacing - 24) / 2
+      const top = this.viewportCenter.y - (rows * spacing - 24) / 2
+      const placements = ids.map((id, index) => ({
+        bookmark_id: id,
+        pos_x: left + (index % columns) * spacing,
+        pos_y: top + Math.floor(index / columns) * spacing,
+      }))
+
+      try {
+        const { items } = await $fetch<{ items: CanvasItem[] }>(this.api('/bookmarks/place-on-board/batch'), {
+          method: 'POST',
+          body: { board_id: boardId, placements },
+        })
+        if (this.boardRequestSeq === boardRequest && items.length) {
+          this.items.push(...items)
+          this.selectedItemIds = items.map(item => item.id)
+          this.recordHistory()
+        }
+        return this.boardRequestSeq === boardRequest ? items : []
+      } catch (error: any) {
+        useToast().error('資料をまとめて配置できませんでした', error?.data?.detail || error?.message)
+        return []
       }
     },
 
@@ -661,6 +757,11 @@ export const useBoardStore = defineStore('board', {
 
     toggleBrowser() {
       this.isBrowserOpen = !this.isBrowserOpen
+      this.selectionTarget = this.isBrowserOpen ? 'browser' : 'canvas'
+    },
+
+    setSelectionTarget(target: 'canvas' | 'browser') {
+      this.selectionTarget = target
     },
 
     openQuickLook(item: BookmarkItem) {
@@ -834,6 +935,7 @@ export const useBoardStore = defineStore('board', {
 
     async duplicateSelected() {
       if (!this.currentBoard || !this.selectedItemIds.length) return
+      const boardRequest = this.boardRequestSeq
       try {
         const res = await $fetch<{ items: CanvasItem[] }>(
           this.api(`/boards/${this.currentBoard.id}/items/duplicate`),
@@ -842,7 +944,7 @@ export const useBoardStore = defineStore('board', {
             body: { item_ids: this.selectedItemIds, offset_x: 36, offset_y: 36 },
           }
         )
-        if (res?.items?.length) {
+        if (res?.items?.length && this.boardRequestSeq === boardRequest) {
           this.items.push(...res.items)
           this.selectedItemIds = res.items.map(i => i.id)
           this.recordHistory()
@@ -854,15 +956,23 @@ export const useBoardStore = defineStore('board', {
       }
     },
 
-    async saveCanvasItemsToFolder(itemIds: string[], folderName: string) {
-      if (!this.currentBoard) return false
+    async saveCanvasItemsToFolder(itemIds: string[], folderName: string, options: {
+      boardId?: string
+      preserveOnBoardDelete?: boolean
+    } = {}) {
+      const boardId = options.boardId ?? this.currentBoard?.id
+      if (!boardId) return false
       const trimmed = folderName.trim() || 'All References'
       try {
         const res = await $fetch<{ success: boolean; count: number; folder_name: string; media_ids: string[] }>(
-          this.api(`/boards/${this.currentBoard.id}/save-to-folder`),
+          this.api(`/boards/${boardId}/save-to-folder`),
           {
             method: 'POST',
-            body: { folder_name: trimmed, item_ids: itemIds.length ? itemIds : undefined },
+            body: {
+              folder_name: trimmed,
+              item_ids: itemIds.length ? itemIds : undefined,
+              preserve_on_board_delete: options.preserveOnBoardDelete,
+            },
           }
         )
         if (res?.success) {
@@ -915,25 +1025,62 @@ export const useBoardStore = defineStore('board', {
       this.recordHistory()
     },
 
-    async deleteItem(id: string) {
-      if (!this.currentBoard) return
-      const boardId = this.currentBoard.id
-
-      this.items = this.items.filter(i => i.id !== id)
-      this.selectedItemIds = this.selectedItemIds.filter(i => i !== id)
-      this.recordHistory()
-
-      try {
-        await $fetch(this.api(`/boards/${boardId}/items/${id}`), { method: 'DELETE' })
-      } catch (e) {
-        console.error('Delete item error:', e)
-      }
+    waitForItemDeletion() {
+      return canvasDeletions.get(this)
     },
 
-    async deleteSelected() {
-      const ids = [...this.selectedItemIds]
-      for (const id of ids) {
-        await this.deleteItem(id)
+    deleteItem(id: string) {
+      return this.deleteItems([id])
+    },
+
+    deleteSelected() {
+      return this.deleteItems(this.selectedItemIds)
+    },
+
+    async deleteItems(ids: string[]) {
+      if (!this.currentBoard || this.isDeletingItems) return
+      const boardId = this.currentBoard.id
+      const selected = new Set(ids)
+      const itemIds = this.items.filter(item => selected.has(item.id)).map(item => item.id)
+      if (!itemIds.length) return
+
+      this.isDeletingItems = true
+      const previousSave = canvasSaveQueues.get(this) || Promise.resolve(true)
+      const deletion = previousSave.then(async () => {
+        if (this.currentBoard?.id !== boardId) return
+        try {
+          await $fetch(this.api(`/boards/${boardId}/items/delete-batch`), {
+            method: 'POST',
+            body: { item_ids: itemIds },
+          })
+          if (this.currentBoard?.id !== boardId) return
+
+          const deleted = new Set(itemIds)
+          this.items = this.items.filter(item => !deleted.has(item.id))
+          this.selectedItemIds = this.selectedItemIds.filter(id => !deleted.has(id))
+
+          // 削除済みの配置が Undo / Redo で画面だけに戻らないよう、他の編集履歴を残して除外する。
+          const history: string[] = []
+          let historyIndex = -1
+          this.history.forEach((snapshot, index) => {
+            const items: CanvasItem[] = JSON.parse(snapshot)
+            const next = JSON.stringify(items.filter(item => !deleted.has(item.id)))
+            if (next !== history[history.length - 1]) history.push(next)
+            if (index === this.historyIndex) historyIndex = history.length - 1
+          })
+          this.history = history
+          this.historyIndex = historyIndex
+          useToast().success(`${itemIds.length}件の資料をキャンバスから削除しました`)
+        } catch (e: any) {
+          useToast().error('資料を削除できませんでした', e?.data?.detail || e?.message)
+        }
+      })
+      canvasDeletions.set(this, deletion)
+      try {
+        await deletion
+      } finally {
+        canvasDeletions.delete(this)
+        this.isDeletingItems = false
       }
     },
 
@@ -944,11 +1091,13 @@ export const useBoardStore = defineStore('board', {
       }
       if (!this.currentBoard) return 0
       const toast = useToast()
+      const boardId = this.currentBoard.id
+      const boardRequest = this.boardRequestSeq
 
       let uploaded = 0
       for (let i = 0; i < files.length; i++) {
         const formData = new FormData()
-        formData.append('board_id', this.currentBoard.id)
+        formData.append('board_id', boardId)
         formData.append('pos_x', String(worldX + i * 380))
         formData.append('pos_y', String(worldY))
         if (folderName && folderName !== 'All References') {
@@ -962,8 +1111,10 @@ export const useBoardStore = defineStore('board', {
             body: formData,
           })
           if (res?.item) {
-            this.items.push(res.item)
-            this.selectedItemIds = [res.item.id]
+            if (this.boardRequestSeq === boardRequest) {
+              this.items.push(res.item)
+              this.selectedItemIds = [res.item.id]
+            }
             uploaded++
           }
         } catch (e: any) {
@@ -972,7 +1123,7 @@ export const useBoardStore = defineStore('board', {
       }
 
       if (uploaded) {
-        this.recordHistory()
+        if (this.boardRequestSeq === boardRequest) this.recordHistory()
         await this.fetchBookmarks()
         await this.fetchFolders()
         toast.success(`${uploaded} 枚の画像を追加しました`, 'AI解析をバックグラウンドで実行中です')
@@ -1000,11 +1151,13 @@ export const useBoardStore = defineStore('board', {
 
     async arrange(layoutType: 'grid' | 'horizontal' | 'vertical') {
       if (!this.currentBoard) return
+      const boardId = this.currentBoard.id
+      const boardRequest = this.boardRequestSeq
       try {
-        await $fetch(this.api(`/boards/${this.currentBoard.id}/arrange?layout_type=${layoutType}`), {
+        await $fetch(this.api(`/boards/${boardId}/arrange?layout_type=${layoutType}`), {
           method: 'POST',
         })
-        await this.loadBoard(this.currentBoard.id)
+        if (this.boardRequestSeq === boardRequest) await this.loadBoard(boardId)
         useToast().success('整列しました')
       } catch (e) {
         console.error('Arrange failed:', e)
@@ -1012,18 +1165,21 @@ export const useBoardStore = defineStore('board', {
     },
 
     async updateBoardTitle(title: string) {
-      if (!this.currentBoard) return
+      if (!this.currentBoard) return false
+      const boardId = this.currentBoard.id
       const trimmed = title.trim()
-      if (!trimmed) return
+      if (!trimmed) return false
 
-      this.currentBoard.title = trimmed
       try {
-        await $fetch(this.api(`/boards/${this.currentBoard.id}`), {
+        await $fetch(this.api(`/boards/${boardId}`), {
           method: 'PUT',
           body: { title: trimmed },
         })
+        if (this.currentBoard?.id === boardId) this.currentBoard.title = trimmed
+        return true
       } catch (e: any) {
         useToast().error('タイトルの保存に失敗しました', (e as any)?.message)
+        return false
       }
     },
   },

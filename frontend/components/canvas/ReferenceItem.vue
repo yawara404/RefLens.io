@@ -18,6 +18,7 @@ const props = defineProps<{
   isSelected: boolean
   isDimmed: boolean
   isDragging?: boolean
+  selectionMode?: boolean
   zoom: number
 }>()
 
@@ -59,6 +60,12 @@ const isDetailed = computed(() => props.zoom >= 0.25)
 function onPointerDown(evt: PointerEvent) {
   if (evt.button === 2) return // 右クリックは contextmenu で処理
   if (evt.button !== 0) return
+
+  if (props.selectionMode) {
+    evt.preventDefault()
+    emit('select', evt)
+    return
+  }
 
   if (evt.pointerType === 'touch') {
     const now = Date.now()
@@ -116,7 +123,7 @@ function onDragStart(evt: DragEvent) {
 }
 
 function onContextMenu(evt: MouseEvent) {
-  emit('context-menu', evt, props.item)
+  if (!props.selectionMode) emit('context-menu', evt, props.item)
 }
 
 const sourceBadgeClass = computed(() => {
@@ -147,7 +154,7 @@ const sourceBadgeClass = computed(() => {
     @pointermove="onPointerMove"
     @pointerup="clearLongPress"
     @pointercancel="clearLongPress"
-    @dblclick.stop="emit('focus-item', item)"
+    @dblclick.stop="!selectionMode && emit('focus-item', item)"
     @contextmenu="onContextMenu"
     @focus.self="emit('select', { shiftKey: false, metaKey: false, ctrlKey: false } as MouseEvent)"
     @keydown.enter.self.prevent="emit('open-insight', item)"
@@ -183,7 +190,7 @@ const sourceBadgeClass = computed(() => {
 
       <!-- ブックマークブラウザへのドラッグハンドル（非ロックかつホバーまたは選択時に表示） -->
       <div
-        v-else-if="isHovered || isSelected"
+        v-else-if="!selectionMode && (isHovered || isSelected)"
         class="absolute top-2 right-2 z-20 flex items-center gap-1 pointer-events-auto animate-fade-in"
         @pointerdown.stop
       >
@@ -240,7 +247,7 @@ const sourceBadgeClass = computed(() => {
     </div>
 
     <!-- 変形ハンドル（選択中かつ非ロック時・ツールバーと干渉しないよう上部に回転ハンドルのみ配置） -->
-    <template v-if="isSelected && !item.is_locked && isDetailed">
+    <template v-if="isSelected && !selectionMode && !item.is_locked && isDetailed">
       <!-- 回転ハンドル -->
       <div
         class="absolute -top-8 left-1/2 -translate-x-1/2 z-20 cursor-grab p-1"

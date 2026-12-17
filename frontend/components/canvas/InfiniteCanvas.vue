@@ -3,6 +3,7 @@ import { fitDragPreview } from '~/utils/dragPreview'
 import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import {
   Bookmark,
+  CheckSquare,
   Compass,
   Sparkles,
   FlipHorizontal,
@@ -42,7 +43,7 @@ import { usePixiv } from '~/composables/usePixiv'
 import ReferenceItem from './ReferenceItem.vue'
 import CanvasItemMenu from './CanvasItemMenu.vue'
 
-const props = defineProps<{ boardId: string }>()
+const props = defineProps<{ boardId: string; restoreViewport: boolean }>()
 
 const emit = defineEmits<{
   (e: 'open-insight', item: CanvasItem | null): void
@@ -81,6 +82,10 @@ const panLast = { x: 0, y: 0 }
 const draggingItem = ref<CanvasItem | null>(null)
 const dragOffset = ref<{ id: string; offsetX: number; offsetY: number }[]>([])
 const pendingSingleSelectId = ref<string | null>(null)
+const selectionMode = ref(false)
+const deleteIds = ref<string[]>([])
+const isDeleteDialogOpen = computed(() => deleteIds.value.length > 0)
+const { dialogRef: deleteDialogRef } = useDialogA11y(isDeleteDialogOpen, closeDeleteDialog)
 let dragDistance = 0
 let dragStartClient = { x: 0, y: 0 }
 
@@ -149,17 +154,24 @@ function triggerAutoSave() {
   if (autoSaveTimer) clearTimeout(autoSaveTimer)
   autoSaveTimer = setTimeout(() => {
     autoSaveTimer = null
-    boardStore.saveCanvas(panX.value, panY.value, zoom.value)
+    if (boardStore.currentBoard?.id === props.boardId) {
+      void boardStore.saveCanvas(panX.value, panY.value, zoom.value)
+    }
   }, 900)
 }
 
-async function flushAutoSave() {
-  if (boardStore.currentBoard?.id !== props.boardId) return true
-  if (autoSaveTimer) {
-    clearTimeout(autoSaveTimer)
-    autoSaveTimer = null
-  } else if (!boardStore.hasUnsavedChanges && !boardStore.isSaving) return true
-  return boardStore.saveCanvas(panX.value, panY.value, zoom.value)
+async function flushAutoSave(): Promise<boolean> {
+  while (boardStore.currentBoard?.id === props.boardId
+    && (autoSaveTimer || boardStore.hasUnsavedChanges || boardStore.isSaving)) {
+    if (autoSaveTimer) {
+      clearTimeout(autoSaveTimer)
+      autoSaveTimer = null
+    }
+    if (!await boardStore.saveCanvas(panX.value, panY.value, zoom.value)) {
+      return boardStore.currentBoard?.id !== props.boardId
+    }
+  }
+  return true
 }
 
 function onBeforeUnload(event: BeforeUnloadEvent) {
@@ -230,12 +242,14 @@ function onPointerDown(e: PointerEvent) {
     target === containerRef.value || target.dataset.canvasWorld === 'true'
   )
   const isLeftWithSpace = e.button === 0 && isSpacePressed.value
+  // 空白クリック時はキャンバスへフォーカスを移し、ブラウザ側のショートカットに横取りされないようにする
+  if (isLeftOnBackground) containerRef.value.focus({ preventScroll: true })
   // ライブラリの開閉に関係なく、空白ドラッグはパン、Shift+ドラッグは範囲選択。
   const isBackgroundPan = isLeftOnBackground && !e.shiftKey
 
   // 空白クリックはパンの開始と同時に選択を解除する。
   // パン分岐の後では通常クリックが早期 return してツールバーが残ってしまう。
-  if (isLeftOnBackground && !e.shiftKey && !isSpacePressed.value) {
+  if (isLeftOnBackground && !e.shiftKey && !isSpacePressed.value && !selectionMode.value) {
     boardStore.clearSelection()
   }
 
@@ -488,6 +502,11 @@ function onWindowBlur() {
 // アイテム操作の開始
 // ---------------------------------------------------------------
 function handleItemSelect(item: CanvasItem, evt: MouseEvent) {
+  if (selectionMode.value) {
+    if (evt.type === 'pointerdown') boardStore.selectItem(item.id, true)
+    return
+  }
+
   const isMulti = evt.shiftKey || evt.metaKey || evt.ctrlKey
   if (isMulti) {
     boardStore.selectItem(item.id, true)
@@ -509,6 +528,7 @@ function handleItemSelect(item: CanvasItem, evt: MouseEvent) {
 
 function handleStartDrag(evt: PointerEvent, item: CanvasItem) {
   if (isSpacePressed.value || !containerRef.value) return
+  if ((evt.shiftKey || evt.metaKey || evt.ctrlKey) && !boardStore.selectedItemIds.includes(item.id)) return
   draggingItem.value = item
   dragDistance = 0
   dragStartClient = { x: evt.clientX, y: evt.clientY }
@@ -584,6 +604,10 @@ function handleStartRotate(evt: PointerEvent, item: CanvasItem) {
 
 function onKeyDown(e: KeyboardEvent) {
   if (e.defaultPrevented || e.isComposing || document.querySelector('[aria-modal="true"]') || isTypingTarget(e.target)) return
+  const targetInBrowser = !!(e.target as HTMLElement)?.closest('[data-asset-file-browser]')
+  const isSelectAll = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a'
+  // ブラウザ内にフォーカスが残っていても、キャンバスがアクティブなら Cmd/Ctrl+A はキャンバスに通す
+  if (targetInBrowser && e.key.toLowerCase() !== 'b' && !(isSelectAll && boardStore.selectionTarget === 'canvas')) return
   if ((e.key === ' ' || e.key === 'Enter') && (e.target as HTMLElement)?.closest('button, a, [role="button"]')) return
 
   const mod = e.metaKey || e.ctrlKey
@@ -599,6 +623,7 @@ function onKeyDown(e: KeyboardEvent) {
   if (mod) {
     switch (e.key.toLowerCase()) {
       case 'a':
+        if (boardStore.isBrowserOpen && boardStore.selectionTarget === 'browser') return
         e.preventDefault()
         boardStore.selectAll()
         return
@@ -726,12 +751,12 @@ function onKeyDown(e: KeyboardEvent) {
     case 'Backspace':
       if (boardStore.selectedItemIds.length) {
         e.preventDefault()
-        boardStore.deleteSelected()
+        requestDeleteSelected()
       }
       break
     case 'Escape':
       if (!helpStore.isOpen) {
-        boardStore.clearSelection()
+        clearSelection()
       }
       break
   }
@@ -765,7 +790,7 @@ async function onDrop(e: DragEvent) {
   const pixivId = e.dataTransfer.getData('application/reflens-pixiv-id')
   if (/^\d+$/.test(pixivId)) {
     if (await pixiv.stockToCanvas([pixivId], props.boardId, world.x, world.y)) {
-      await boardStore.loadBoard(props.boardId)
+      await boardStore.reloadCurrentBoard(props.boardId)
       await boardStore.fetchBookmarks()
     }
     return
@@ -823,6 +848,34 @@ function toggleLockSelected() {
   triggerAutoSave()
 }
 
+function clearSelection() {
+  boardStore.clearSelection()
+  selectionMode.value = false
+}
+
+function toggleSelectionMode() {
+  selectionMode.value = !selectionMode.value
+}
+
+function requestDeleteSelected() {
+  if (boardStore.isDeletingItems) return
+  if (boardStore.selectedItems.length > 1) {
+    deleteIds.value = boardStore.selectedItems.map(item => item.id)
+  } else {
+    void boardStore.deleteSelected()
+  }
+}
+
+function closeDeleteDialog() {
+  deleteIds.value = []
+}
+
+async function confirmDelete() {
+  const ids = deleteIds.value
+  closeDeleteDialog()
+  await boardStore.deleteItems(ids)
+}
+
 // ---------------------------------------------------------------
 // Computed
 // ---------------------------------------------------------------
@@ -845,9 +898,9 @@ const backgroundClass = computed(() => {
   return 'bg-canvas-grid'
 })
 
-function fitView() {
+function fitView(items = boardStore.items) {
   if (containerRef.value) {
-    fitToItems(boardStore.items, containerRef.value.getBoundingClientRect())
+    fitToItems(items, containerRef.value.getBoundingClientRect())
     triggerAutoSave()
   }
 }
@@ -883,8 +936,6 @@ defineExpose({ fitView, resetView, focusItem, flushAutoSave })
 // ---------------------------------------------------------------
 // Lifecycle
 // ---------------------------------------------------------------
-let initialFitTimer: ReturnType<typeof setTimeout> | null = null
-
 onMounted(() => {
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
@@ -897,11 +948,18 @@ onMounted(() => {
   window.addEventListener('blur', onWindowBlur)
   window.addEventListener('beforeunload', onBeforeUnload)
 
-  // 初期ロード後に自動で全体表示
-  initialFitTimer = setTimeout(() => {
-    if (boardStore.items.length) fitView()
-    else syncViewportCenter()
-  }, 350)
+  const board = boardStore.currentBoard
+  if (props.restoreViewport && board?.id === props.boardId && board.viewport_zoom > 0) {
+    panX.value = board.viewport_x
+    panY.value = board.viewport_y
+    zoom.value = board.viewport_zoom
+    syncViewportCenter()
+    return
+  }
+
+  // 初めて開いたキャンバスは資料全体を表示する。
+  if (boardStore.items.length) fitView()
+  else syncViewportCenter()
 })
 
 onUnmounted(() => {
@@ -914,61 +972,56 @@ onUnmounted(() => {
   window.removeEventListener('blur', onWindowBlur)
   window.removeEventListener('beforeunload', onBeforeUnload)
   if (autoSaveTimer) clearTimeout(autoSaveTimer)
-  if (initialFitTimer) clearTimeout(initialFitTimer)
-})
-
-// ボードが変わったら表示をリセット
-watch(() => props.boardId, () => {
-  boardStore.clearSelection()
-  setTimeout(() => {
-    if (boardStore.items.length) fitView()
-  }, 350)
 })
 </script>
 
 <template>
-  <div
-    ref="containerRef"
-    class="relative w-full h-full overflow-hidden select-none touch-canvas no-touch-zoom"
-    :class="[
-      backgroundClass,
-      isPanning || isTouchGesture ? 'cursor-grabbing' : isSpacePressed ? 'cursor-grab' : ''
-    ]"
-    @wheel="onWheel"
-    @pointerdown="onPointerDown"
-    @dragover="onDragOver"
-    @drop="onDrop"
-    @contextmenu.prevent
-  >
-    <!-- ワールドレイヤー -->
+  <div class="relative w-full h-full overflow-hidden">
     <div
-      class="absolute top-0 left-0 will-change-transform origin-top-left"
-      data-canvas-world="true"
-      :style="transformStyle"
+      ref="containerRef"
+      class="relative w-full h-full overflow-hidden select-none touch-canvas no-touch-zoom focus:outline-none"
+      tabindex="-1"
+      :class="[
+        backgroundClass,
+        isPanning || isTouchGesture ? 'cursor-grabbing' : isSpacePressed ? 'cursor-grab' : ''
+      ]"
+      @wheel="onWheel"
+      @pointerdown="onPointerDown"
+      @dragover="onDragOver"
+      @drop="onDrop"
+      @contextmenu.prevent
     >
-      <ReferenceItem
-        v-for="item in boardStore.items"
-        :key="item.id"
-        :item="item"
-        :is-selected="boardStore.selectedItemIds.includes(item.id)"
-        :is-dimmed="!boardStore.filteredItemIds.includes(item.id)"
-        :is-dragging="isItemBeingDragged(item.id)"
-        :zoom="zoom"
-        @select="handleItemSelect(item, $event)"
-        @start-drag="handleStartDrag"
-        @start-resize="handleStartResize"
-        @start-rotate="handleStartRotate"
-        @open-insight="emit('open-insight', $event)"
-        @context-menu="handleContextMenu"
-        @focus-item="focusItem"
-      />
-
-      <!-- 矩形選択のラバーバンド -->
+      <!-- ワールドレイヤー -->
       <div
-        v-if="isSelectingBox"
-        class="absolute border border-brand bg-brand-soft pointer-events-none rounded-sm"
-        :style="selectionBoxStyle"
-      />
+        class="absolute top-0 left-0 will-change-transform origin-top-left"
+        data-canvas-world="true"
+        :style="transformStyle"
+      >
+        <ReferenceItem
+          v-for="item in boardStore.items"
+          :key="item.id"
+          :item="item"
+          :is-selected="boardStore.selectedItemIds.includes(item.id)"
+          :is-dimmed="!boardStore.filteredItemIds.includes(item.id)"
+          :is-dragging="isItemBeingDragged(item.id)"
+          :selection-mode="selectionMode"
+          :zoom="zoom"
+          @select="handleItemSelect(item, $event)"
+          @start-drag="handleStartDrag"
+          @start-resize="handleStartResize"
+          @start-rotate="handleStartRotate"
+          @open-insight="emit('open-insight', $event)"
+          @context-menu="handleContextMenu"
+          @focus-item="focusItem"
+        />
+
+        <!-- 矩形選択のラバーバンド -->
+        <div
+          v-if="isSelectingBox"
+          class="absolute border border-brand bg-brand-soft pointer-events-none rounded-sm"
+          :style="selectionBoxStyle"
+        />
+      </div>
     </div>
 
     <!-- トップレイヤードラッグプレビュー（ブックマークブラウザやヘッダーより上の最前面レイヤーで追従） -->
@@ -1034,32 +1087,49 @@ watch(() => props.boardId, () => {
       }"
     />
 
-    <!-- 選択中アイテムの固定操作バー（回転やズームに影響されず常に押しやすい画面上部バー） -->
     <div
-      v-if="boardStore.selectedItems.length > 0"
-      class="absolute top-16 left-1/2 -translate-x-1/2 w-max max-w-[calc(100%-1.5rem)] z-20 pointer-events-auto overflow-x-auto no-scrollbar animate-fade-in whitespace-nowrap"
-      @pointerdown.stop
+      v-if="boardStore.items.length && (boardStore.selectedItems.length || selectionMode)"
+      id="canvas-selection-tools"
+      class="absolute inset-x-2 top-14 z-20 animate-fade-in md:left-1/2 md:right-auto md:top-16 md:w-max md:max-w-[calc(100%-1rem)] md:-translate-x-1/2"
     >
-      <div class="floating-bar px-2 py-1.5 rounded-2xl flex items-center gap-1 shadow-pop whitespace-nowrap">
-        <span class="px-2 py-0.5 text-[11px] font-bold text-ink truncate max-w-[110px] sm:max-w-[160px] shrink-0">
+      <div class="floating-bar flex h-11 items-center gap-1 rounded-xl px-1 shadow-pop md:h-auto md:w-max md:min-w-full md:rounded-2xl md:px-2 md:py-1.5 md:[&_button]:min-h-0">
+        <span class="shrink-0 pl-1.5 pr-0.5 text-[11px] font-bold text-ink tabular-nums md:hidden" aria-live="polite">
+          {{ boardStore.selectedItems.length ? `${boardStore.selectedItems.length}件` : '選択モード' }}
+        </span>
+        <span class="hidden px-2 py-0.5 text-[11px] font-bold text-ink truncate max-w-[160px] shrink-0 md:block">
           {{ boardStore.selectedItems.length === 1
             ? (boardStore.activeItem?.caption || boardStore.activeItem?.media?.title || '選択中の資料')
             : `${boardStore.selectedItems.length}件を選択中` }}
         </span>
 
         <!-- フォルダ選択（単一・複数共通） -->
-        <div class="flex items-center gap-1 shrink-0">
+        <div v-if="boardStore.selectedItems.length" class="flex items-center gap-1 shrink-0">
           <FolderSelectDropdown
             :model-value="boardStore.selectedItems.length === 1 ? (boardStore.activeItem?.media?.folder_name || 'All References') : 'All References'"
             :placeholder="boardStore.selectedItems.length === 1 ? undefined : 'フォルダへ一括保存'"
             compact
+            button-class="max-md:h-9 max-md:max-w-[132px] max-md:px-2"
             @change="(name) => boardStore.saveCanvasItemsToFolder(boardStore.selectedItemIds, name)"
           />
         </div>
 
-        <div class="h-4 w-px bg-canvas-border mx-0.5 shrink-0" />
+        <div class="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain no-scrollbar md:flex-none md:gap-1 md:overflow-visible max-md:[&_button]:h-9 max-md:[&_button]:w-9 max-md:[&_button]:shrink-0 max-md:[&_button]:justify-center max-md:[&_button]:rounded-lg max-md:[&_button]:p-0">
+          <button
+            type="button"
+            class="grid h-9 w-9 shrink-0 place-items-center rounded-lg transition-colors md:hidden"
+            :class="selectionMode ? 'bg-brand-soft text-brand' : 'text-ink-muted hover:bg-canvas-hover'"
+            :aria-pressed="selectionMode"
+            aria-label="複数選択"
+            title="複数選択"
+            @click="toggleSelectionMode"
+          >
+            <CheckSquare class="h-4 w-4" aria-hidden="true" />
+          </button>
 
-        <!-- 複製 -->
+          <div class="hidden h-4 w-px bg-canvas-border mx-0.5 shrink-0 md:block" />
+
+          <template v-if="boardStore.selectedItems.length">
+          <!-- 複製 -->
         <button
           type="button"
           class="p-1.5 rounded-xl text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors shrink-0"
@@ -1129,7 +1199,7 @@ watch(() => props.boardId, () => {
           @click="emit('open-insight', boardStore.activeItem)"
         >
           <Sparkles class="w-3.5 h-3.5 shrink-0" />
-          <span class="hidden sm:inline whitespace-nowrap">AI解析</span>
+          <span class="whitespace-nowrap max-md:hidden">AI解析</span>
         </button>
 
         <button
@@ -1227,30 +1297,54 @@ watch(() => props.boardId, () => {
         >
           <MoreHorizontal class="w-3.5 h-3.5" />
         </button>
+          </template>
+
+        </div>
 
         <button
+          v-if="boardStore.selectedItems.length"
           type="button"
-          class="p-1.5 rounded-xl text-danger hover:bg-danger-soft transition-colors shrink-0"
-          title="削除 [Delete]"
-          aria-label="削除"
-          @click="boardStore.deleteSelected()"
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-danger-soft text-danger transition-colors hover:bg-danger-soft/80 disabled:opacity-50 md:h-auto md:w-auto md:rounded-xl md:bg-transparent md:px-2 md:py-1.5 md:text-xs md:font-bold md:hover:bg-danger-soft"
+          :disabled="boardStore.isDeletingItems"
+          :aria-label="boardStore.selectedItems.length > 1 ? '選択した資料を一括削除' : '選択した資料を削除'"
+          title="選択した資料を削除"
+          @click="requestDeleteSelected"
         >
-          <Trash2 class="w-3.5 h-3.5" />
+          <Trash2 class="h-4 w-4 md:h-3.5 md:w-3.5" aria-hidden="true" />
+          <span class="hidden md:inline">{{ boardStore.selectedItems.length > 1 ? '一括削除' : '削除' }}</span>
         </button>
 
-        <div class="h-4 w-px bg-canvas-border mx-0.5 shrink-0" />
-
         <button
           type="button"
-          class="p-1.5 rounded-xl text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors shrink-0"
+          class="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink-muted transition-colors hover:bg-canvas-hover md:h-auto md:w-auto md:p-1.5"
           title="選択解除 [Esc]"
           aria-label="選択解除"
-          @click="boardStore.clearSelection()"
+          @click="clearSelection"
         >
-          <X class="w-3.5 h-3.5" />
+          <X class="h-4 w-4 md:h-3.5 md:w-3.5" />
         </button>
       </div>
     </div>
+
+    <Teleport to="body">
+      <div v-if="isDeleteDialogOpen" class="fixed inset-0 z-[75] flex items-end justify-center p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] scrim sm:items-center" @click.self="closeDeleteDialog">
+        <section
+          ref="deleteDialogRef"
+          class="w-full max-w-sm space-y-4 rounded-2xl border border-canvas-border bg-canvas-panel p-4 shadow-pop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="canvas-delete-title"
+          aria-describedby="canvas-delete-description"
+        >
+          <h2 id="canvas-delete-title" class="text-sm font-bold">{{ deleteIds.length }}件の資料を一括削除しますか？</h2>
+          <p id="canvas-delete-description" class="text-sm text-ink-muted">選択した資料の配置をキャンバスから削除します。</p>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="min-h-11 rounded-xl px-3 text-sm font-semibold text-ink-muted hover:bg-canvas-hover" @click="closeDeleteDialog">キャンセル</button>
+            <button type="button" class="min-h-11 rounded-xl bg-danger-soft px-4 text-sm font-bold text-danger" @click="confirmDelete">一括削除する</button>
+          </div>
+        </section>
+      </div>
+    </Teleport>
 
     <!-- 空の状態（1クリックでブックマークブラウザやPixiv取り込みを開けるクイックスタート付き） -->
     <div

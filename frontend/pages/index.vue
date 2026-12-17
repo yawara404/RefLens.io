@@ -58,7 +58,7 @@ import {
   topAiTags,
   type BookmarkSortOrder as SortOrder,
 } from '~/utils/bookmarks'
-import { HOME_DESCRIPTION, HOME_TITLE, publicSiteUrl, SITE_NAME, SITE_URL } from '~/utils/siteSeo'
+import { HOME_DESCRIPTION, HOME_TITLE, publicSiteUrl, SITE_NAME, SITE_NAME_JA, SITE_URL } from '~/utils/siteSeo'
 import { folderColorByName, formatFolderLabel } from '~/utils/folders'
 
 useSeo({
@@ -74,6 +74,7 @@ useHead({
       '@context': 'https://schema.org',
       '@type': 'WebApplication',
       name: SITE_NAME,
+      alternateName: SITE_NAME_JA,
       url: SITE_URL,
       description: HOME_DESCRIPTION,
       applicationCategory: 'DesignApplication',
@@ -121,12 +122,20 @@ const showLandingHero = computed(() => {
   return true
 })
 
-function enterDemoMode() {
-  isDemoMode.value = true
+async function enterDemoMode() {
+  selectedFolder.value = null
+  await switchSection('library')
+  await nextTick()
+  cardViewRef.value?.scrollTo({ top: 0 })
+  document.getElementById('manager-demo-title')?.focus({ preventScroll: true })
 }
 
-function exitDemoMode() {
+async function exitDemoMode() {
+  isMobileSidebarOpen.value = false
   isDemoMode.value = false
+  await nextTick()
+  cardViewRef.value?.scrollTo({ top: 0 })
+  document.getElementById('landing-demo-button')?.focus({ preventScroll: true })
 }
 
 function triggerAuthDialog(mode?: 'login' | 'register') {
@@ -1085,6 +1094,7 @@ function onDocumentClickForSuggest(e: MouseEvent) {
 }
 
 function onGlobalKeyDown(e: KeyboardEvent) {
+  if (showLandingHero.value) return
   const isInput = (e.target as HTMLElement)?.matches('input, textarea, select, [contenteditable="true"]')
   if (e.key === 'Escape' && selectedBookmarkIds.value.size > 0) {
     clearSelection()
@@ -1129,7 +1139,7 @@ onBeforeUnmount(() => {
         <div class="shrink-0 space-y-3">
           <!-- 未ログイン時のウェルカムカード (floppy.io風) -->
           <WelcomeSidebarCard
-            v-if="!isAuthenticated"
+            v-if="!isAuthenticated && !showLandingHero"
             @open-auth="triggerAuthDialog"
           />
 
@@ -1390,42 +1400,40 @@ onBeforeUnmount(() => {
         <!-- B. ログイン済み または 未ログインデモ体験モード -->
         <template v-else>
           <!-- デモ体験モード案内バナー (未ログイン時のみ) -->
-          <div
+          <section
             v-if="!isAuthenticated"
-            class="p-3 sm:p-3.5 rounded-2xl bg-brand/10 border border-brand/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-ink shadow-2xs animate-fade-in"
+            aria-labelledby="manager-demo-title"
+            class="flex flex-col justify-between gap-2.5 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2.5 sm:flex-row sm:items-center sm:px-4"
           >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="px-2 py-0.5 rounded-md bg-brand text-brand-fg text-[10px] font-mono font-bold tracking-wider shrink-0">
-                DEMO MODE
-              </span>
-              <p class="text-xs text-ink truncate">
-                現在は<strong>デモ表示モード</strong>です。自分専用のフォルダ作成や資料保存はログイン専用です。
-              </p>
+            <div class="min-w-0">
+              <h2 id="manager-demo-title" tabindex="-1" class="w-fit rounded text-sm font-bold text-ink">デモライブラリ</h2>
+              <p class="mt-0.5 text-xs leading-relaxed text-ink-muted">自分の資料やフォルダを保存するには、ログインが必要です。</p>
             </div>
-            <div class="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+            <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
               <button
                 type="button"
-                class="px-3 py-1.5 rounded-xl bg-brand text-brand-fg text-[11px] font-bold hover:bg-brand-hover transition-colors shadow-2xs cursor-pointer"
-                @click="triggerAuthDialog('register')"
+                class="min-h-11 rounded-lg bg-brand px-3 text-xs font-bold text-brand-fg transition-colors hover:bg-brand-hover"
+                @click="triggerAuthDialog()"
               >
-                新規登録 / ログイン
+                ログイン / 無料登録
               </button>
               <button
                 type="button"
-                class="px-2.5 py-1.5 rounded-xl border border-canvas-border-strong bg-canvas-card text-ink-muted hover:text-ink text-[11px] font-semibold transition-colors cursor-pointer"
+                class="min-h-11 rounded-lg border border-canvas-border-strong bg-canvas-card px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-hover"
                 @click="exitDemoMode"
               >
-                初期ビューへ
+                トップに戻る
               </button>
             </div>
-          </div>
+          </section>
 
           <!-- モバイル用 3 構成クイック切替タブ（ハンバーガーを開かなくても1タップでホーム/検索/ライブラリを移動可能） -->
-          <div class="md:hidden grid grid-cols-3 gap-1 p-1 rounded-xl bg-canvas-panel border border-canvas-border">
+          <div role="group" aria-label="ライブラリの表示切り替え" class="md:hidden grid grid-cols-3 gap-1 p-1 rounded-xl bg-canvas-panel border border-canvas-border">
           <button
             type="button"
-            class="flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-colors"
+            class="flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors"
             :class="activeSection === 'home' ? 'bg-brand text-brand-fg' : 'text-ink-muted hover:text-ink'"
+            :aria-pressed="activeSection === 'home'"
             @click="switchSection('home')"
           >
             <Home class="w-3.5 h-3.5 shrink-0" />
@@ -1433,8 +1441,9 @@ onBeforeUnmount(() => {
           </button>
           <button
             type="button"
-            class="flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-colors"
+            class="flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors"
             :class="activeSection === 'search' ? 'bg-brand text-brand-fg' : 'text-ink-muted hover:text-ink'"
+            :aria-pressed="activeSection === 'search'"
             @click="switchSection('search')"
           >
             <Search class="w-3.5 h-3.5 shrink-0" />
@@ -1442,8 +1451,9 @@ onBeforeUnmount(() => {
           </button>
           <button
             type="button"
-            class="flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-bold transition-colors"
+            class="flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors"
             :class="activeSection === 'library' ? 'bg-brand text-brand-fg' : 'text-ink-muted hover:text-ink'"
+            :aria-pressed="activeSection === 'library'"
             @click="switchSection('library')"
           >
             <Bookmark class="w-3.5 h-3.5 shrink-0" />
@@ -2278,13 +2288,13 @@ onBeforeUnmount(() => {
                 </button>
               </div>
 
-              <div class="flex items-center gap-2 shrink-0">
+              <div class="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:max-w-full sm:flex-wrap">
                 <!-- フォルダ絞り込みドロップダウン（ツールバー） -->
-                <div class="relative flex items-center">
+                <div class="relative flex min-w-0 items-center">
                   <FolderOpen class="absolute left-2.5 w-3.5 h-3.5 text-brand pointer-events-none" />
                   <select
                     :value="selectedFolder || ''"
-                    class="appearance-none bg-canvas-bg hover:bg-canvas-hover border border-canvas-border-strong rounded-xl pl-8 pr-7 py-1.5 text-xs font-semibold text-ink focus:outline-none focus:border-brand cursor-pointer transition-colors shadow-2xs max-w-[160px] sm:max-w-[210px] truncate"
+                    class="w-full min-w-0 appearance-none truncate rounded-xl border border-canvas-border-strong bg-canvas-bg py-1.5 pl-8 pr-7 text-xs font-semibold text-ink shadow-2xs transition-colors hover:bg-canvas-hover focus:border-brand sm:w-auto sm:max-w-[210px]"
                     aria-label="フォルダで絞り込み"
                     @change="selectedFolder = ($event.target as HTMLSelectElement).value || null"
                   >
@@ -2300,11 +2310,11 @@ onBeforeUnmount(() => {
                   <ChevronDown class="absolute right-2 w-3.5 h-3.5 text-ink-muted pointer-events-none" />
                 </div>
 
-                <div class="relative flex items-center">
+                <div class="relative flex min-w-0 items-center">
                   <ArrowUpDown class="absolute left-2.5 w-3.5 h-3.5 text-ink-muted pointer-events-none" />
                   <select
                     v-model="sortOrder"
-                    class="appearance-none bg-canvas-bg hover:bg-canvas-hover border border-canvas-border-strong rounded-xl pl-7 pr-6 py-1.5 text-xs font-medium text-ink focus:outline-none focus:border-brand cursor-pointer transition-colors shadow-2xs"
+                    class="w-full min-w-0 appearance-none truncate rounded-xl border border-canvas-border-strong bg-canvas-bg py-1.5 pl-7 pr-6 text-xs font-medium text-ink shadow-2xs transition-colors hover:bg-canvas-hover focus:border-brand sm:w-auto"
                     aria-label="資料の並び順"
                   >
                     <option v-for="opt in SORT_OPTIONS" :key="opt.id" :value="opt.id">
@@ -2314,7 +2324,7 @@ onBeforeUnmount(() => {
                   <ChevronDown class="absolute right-2 w-3.5 h-3.5 text-ink-muted pointer-events-none" />
                 </div>
 
-                <div class="flex items-center gap-0.5 p-0.5 rounded-xl border border-canvas-border-strong bg-canvas-bg" role="group" aria-label="表示形式の切り替え">
+                <div class="flex items-center gap-0.5 p-0.5 rounded-xl border border-canvas-border-strong bg-canvas-bg justify-self-start" role="group" aria-label="表示形式の切り替え">
                   <button
                     type="button"
                     class="p-1.5 rounded-lg transition-colors"
@@ -2341,7 +2351,7 @@ onBeforeUnmount(() => {
 
                 <button
                   type="button"
-                  class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer"
+                  class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer justify-self-start"
                   :class="isSelectionMode || selectedBookmarkCount > 0
                     ? 'bg-brand text-brand-fg border-brand shadow-sm font-bold'
                     : 'bg-canvas-bg text-ink border-canvas-border-strong hover:bg-canvas-hover'"
@@ -2421,7 +2431,7 @@ onBeforeUnmount(() => {
                     >
                       <span class="flex items-center gap-2">
                         <FolderOpen class="w-3.5 h-3.5" />
-                        <span>すべての資料</span>
+                        <span class="leading-none">すべての資料</span>
                       </span>
                       <span class="text-[10px] font-mono opacity-80">({{ boardStore.bookmarks.length }})</span>
                     </button>

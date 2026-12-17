@@ -8,8 +8,6 @@ import {
   RefreshCw,
   LogOut,
   Link2,
-  Layers,
-  Bookmark,
   Info,
 } from 'lucide-vue-next'
 import { useBoardStore } from '~/stores/boardStore'
@@ -17,9 +15,11 @@ import { usePixiv } from '~/composables/usePixiv'
 import PixivImage from '~/components/ui/PixivImage.vue'
 import PixivPager from '~/components/ui/PixivPager.vue'
 import FolderSelectDropdown from '~/components/ui/FolderSelectDropdown.vue'
+import PixivSaveMenu from '~/components/ui/PixivSaveMenu.vue'
 import { useToast } from '~/composables/useToast'
 import { useImageProcessor } from '~/composables/useImageProcessor'
 import { useDialogA11y } from '~/composables/useDialogA11y'
+import type { Board } from '~/types'
 
 const props = defineProps<{
   isOpen: boolean
@@ -43,6 +43,8 @@ const searchInput = ref('')
 const selectedIds = ref<string[]>([])
 const targetFolder = ref('All References')
 const gridScrollRef = ref<HTMLElement | null>(null)
+const availableBoards = ref<Pick<Board, 'id' | 'title'>[]>([])
+const isPlacing = ref(false)
 
 const categories = [
   { id: 'recommended', label: 'おすすめ' },
@@ -106,27 +108,48 @@ function toggleSelectAll() {
   }
 }
 
-async function handleImport(placeOnCanvas: boolean) {
+async function saveSelectionToLibrary() {
   const ids = [...pixiv.selectedIds.value]
   if (!ids.length) return
 
   const folder = targetFolder.value || 'All References'
-  const count = placeOnCanvas
-    ? await pixiv.stockToCanvas(ids, props.boardId, undefined, undefined, folder)
-    : await pixiv.stockToLibrary(ids, folder)
-
+  const count = await pixiv.stockToLibrary(ids, folder)
   if (!count) return
 
-  if (placeOnCanvas) {
-    await boardStore.loadBoard(props.boardId)
-    emit('imported')
-  } else {
-    await boardStore.fetchBookmarks()
-    await boardStore.fetchFolders()
-  }
+  await boardStore.fetchBookmarks()
+  await boardStore.fetchFolders()
 
   const folderLabel = folder === 'All References' ? 'ライブラリ' : `「${folder}」フォルダ`
-  toast.success(`${count} 作品を${placeOnCanvas ? 'キャンバスへ配置' : folderLabel + 'へ保存'}しました`)
+  toast.success(`${count} 作品を${folderLabel}へ保存しました`)
+  pixiv.clearSelection()
+}
+
+async function loadAvailableBoards() {
+  try {
+    availableBoards.value = await boardStore.fetchBoardTabs()
+  } catch {
+    availableBoards.value = []
+  }
+}
+
+async function handleImportToCanvas(boardId: string) {
+  const ids = [...pixiv.selectedIds.value]
+  if (!ids.length || !boardId) return
+
+  const folder = targetFolder.value || 'All References'
+  isPlacing.value = true
+  const placed = await pixiv.stockToCanvas(ids, boardId, undefined, undefined, folder)
+  isPlacing.value = false
+  if (!placed) return
+  const count = ids.length
+
+  if (boardId === props.boardId) {
+    if (await boardStore.reloadCurrentBoard(boardId)) emit('imported')
+  }
+  await Promise.all([boardStore.fetchBookmarks(), boardStore.fetchFolders()])
+
+  const title = availableBoards.value.find(board => board.id === boardId)?.title || 'キャンバス'
+  toast.success(`${count} 作品を「${title}」へ追加しました`, 'ライブラリにも保存されています')
   pixiv.clearSelection()
   emit('close')
 }
@@ -140,11 +163,17 @@ function copyId(id: string) {
 }
 
 watch(() => props.isOpen, (open) => {
-  if (open && !pixiv.items.value.length) load()
+  if (open) {
+    void loadAvailableBoards()
+    if (!pixiv.items.value.length) load()
+  }
 })
 
 onMounted(() => {
-  if (props.isOpen) load()
+  if (props.isOpen) {
+    void loadAvailableBoards()
+    load()
+  }
 })
 </script>
 
@@ -373,36 +402,44 @@ onMounted(() => {
             </div>
           </div>
 
-          <div class="flex items-center justify-end gap-2">
-            <span class="text-[11px] text-ink-muted mr-auto sm:mr-0">
-              <span class="text-ink font-semibold">{{ pixiv.selectedIds.value.length }}</span> 件選択中
-            </span>
-            <div class="flex items-center gap-1">
-              <span class="text-[10px] text-ink-subtle hidden sm:inline">保存先:</span>
-              <FolderSelectDropdown
-                v-model="targetFolder"
-                compact
-                align="top"
-              />
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+            <div class="flex items-center justify-between gap-2 sm:justify-start">
+              <span class="text-[11px] text-ink-muted whitespace-nowrap">
+                <span class="text-ink font-semibold">{{ pixiv.selectedIds.value.length }}</span> 件選択中
+              </span>
+              <div class="flex items-center gap-1">
+                <span class="text-[10px] text-ink-subtle hidden sm:inline">保存先:</span>
+                <FolderSelectDropdown
+                  v-model="targetFolder"
+                  compact
+                  align="top"
+                />
+              </div>
             </div>
-            <button
-              type="button"
-              class="px-3 py-1.5 rounded-lg text-xs font-medium text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors disabled:opacity-40"
-              :disabled="!pixiv.selectedIds.value.length || pixiv.isImporting.value"
-              @click="handleImport(false)"
-            >
-              <Bookmark class="w-3.5 h-3.5 inline mr-1" />
-              Libraryへ
-            </button>
-            <button
-              type="button"
-              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-pixiv text-white hover:bg-pixiv-hover transition-colors disabled:opacity-50 flex items-center gap-1.5"
-              :disabled="!pixiv.selectedIds.value.length || pixiv.isImporting.value"
-              @click="handleImport(true)"
-            >
-              <Layers class="w-3.5 h-3.5" />
-              {{ pixiv.isImporting.value ? '取り込み中...' : 'キャンバスへ' }}
-            </button>
+
+            <div class="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-2">
+              <div class="min-w-0 [&>button]:w-full [&>button]:justify-center sm:[&>button]:w-auto sm:[&>button]:justify-start">
+                <PixivSaveMenu
+                  :disabled="!pixiv.selectedIds.value.length || pixiv.isImporting.value"
+                  :busy="pixiv.isImporting.value && !isPlacing"
+                  mode="library"
+                  label="ライブラリへ"
+                  @library="saveSelectionToLibrary"
+                />
+              </div>
+              <div class="min-w-0 [&>button]:w-full [&>button]:justify-center sm:[&>button]:w-auto sm:[&>button]:justify-start">
+                <PixivSaveMenu
+                  :boards="availableBoards"
+                  :current-board-id="props.boardId"
+                  :disabled="!pixiv.selectedIds.value.length || pixiv.isImporting.value"
+                  :busy="isPlacing"
+                  mode="canvas"
+                  label="キャンバスへ"
+                  @open="loadAvailableBoards"
+                  @canvas="handleImportToCanvas"
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>

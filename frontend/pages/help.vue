@@ -119,7 +119,7 @@ const SHORTCUT_GROUPS = [
   <div class="min-h-screen bg-canvas-bg text-ink flex flex-col antialiased selection:bg-brand selection:text-brand-fg">
     <AppHeader />
 
-    <main class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
+    <main id="main-content" tabindex="-1" class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6 focus:outline-none">
       <!-- 1. ヘッダーカード（Tunedrop風の明確なアイコン・見出し・説明） -->
       <header class="p-6 sm:p-8 rounded-2xl bg-canvas-panel border border-canvas-border-strong shadow-card flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-6">
         <div class="w-14 h-14 rounded-2xl bg-brand-soft text-brand flex items-center justify-center shrink-0 shadow-sm border border-brand/20">

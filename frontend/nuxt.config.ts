@@ -14,6 +14,15 @@ import { HOME_DESCRIPTION, HOME_TITLE, publicSiteUrl, SITE_NAME, SITE_URL } from
 const appBaseURL = process.env.NUXT_APP_BASE_URL || (process.env.NODE_ENV === 'production' ? '/RefLens.io/' : '/')
 const appBase = appBaseURL.endsWith('/') ? appBaseURL : `${appBaseURL}/`
 
+/** 全ページ共通のセキュリティヘッダー（CSP はインライン初期化スクリプトのため除外） */
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'Strict-Transport-Security': 'max-age=31536000',
+} as const
+
 export default defineNuxtConfig({
   compatibilityDate: '2024-11-01',
   // ホストのDEBUG環境変数に関わらず、公開画面へ計測ログを出さない。
@@ -27,12 +36,58 @@ export default defineNuxtConfig({
   serverDir: 'server',
 
   // Nuxtr のステータスバーから DevTools の ON/OFF を切り替えられるようにしておく
-  devtools: { enabled: true },
+  // （本番ビルドには含めない）
+  devtools: { enabled: process.env.NODE_ENV !== 'production' },
 
   modules: [
     '@pinia/nuxt',
     '@nuxtjs/tailwindcss'
   ],
+
+  // セキュリティヘッダーと、ハッシュ付きアセットの長期キャッシュ。
+  // CSP はテーマ初期化のインラインスクリプトと Google Fonts を許容する必要があるため、
+  // ここでは XSS 対策としての nosniff / frame / referrer / permissions に絞る。
+  routeRules: {
+    '/**': {
+      headers: { ...SECURITY_HEADERS },
+    },
+    '/board/**': {
+      headers: {
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'private, no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+      },
+    },
+    '/account': {
+      headers: {
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'private, no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+      },
+    },
+    '/canvas': {
+      headers: {
+        ...SECURITY_HEADERS,
+        'Cache-Control': 'private, no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+      },
+    },
+    '/_nuxt/**': {
+      headers: {
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    },
+    '/favicon.ico': {
+      headers: { 'Cache-Control': 'public, max-age=604800' },
+    },
+    '/favicon.svg': {
+      headers: { 'Cache-Control': 'public, max-age=604800' },
+    },
+    '/card-v2.png': {
+      headers: { 'Cache-Control': 'public, max-age=604800' },
+    },
+  },
 
   app: {
     baseURL: appBase,
@@ -51,6 +106,7 @@ export default defineNuxtConfig({
         },
         { name: 'robots', content: 'index, follow, max-image-preview:large' },
         { name: 'theme-color', content: '#4338ca' },
+        { name: 'format-detection', content: 'telephone=no' },
         { name: 'google-site-verification', content: 'QEND1wFNaZp1AQkewXw8BQcRELQNfWwU_W_G9aUs5XQ' },
 
         // OGP

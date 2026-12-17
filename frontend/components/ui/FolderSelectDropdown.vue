@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
       ref="triggerRef"
       type="button"
       :disabled="disabled"
-      class="group inline-flex items-center gap-1.5 rounded-xl border transition-all text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-50 select-none"
+      class="group inline-flex items-center gap-1.5 rounded-xl border leading-none transition-all text-xs font-semibold disabled:opacity-50 select-none"
       :class="[
         buttonClass,
         compact
@@ -193,17 +193,19 @@ onBeforeUnmount(() => {
       :aria-label="`保存先フォルダ: ${formatLabel(selectedFolderItem.name)}`"
       @click="toggleOpen"
     >
-      <span
-        class="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
-        :style="{ backgroundColor: selectedFolderItem.color || '#6366f1' }"
-      />
-      <span class="truncate max-w-[110px] sm:max-w-[140px] text-left" :class="{ 'flex-1': buttonClass?.includes('justify-between') }">
-        {{ formatLabel(selectedFolderItem.name) }}
+      <span class="relative flex w-full min-w-0 items-center justify-center px-6">
+        <span
+          class="absolute left-0 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full shadow-sm"
+          :style="{ backgroundColor: selectedFolderItem.color || '#6366f1' }"
+        />
+        <span class="min-w-0 max-w-[110px] truncate text-center leading-none sm:max-w-[140px]" :class="{ 'flex-1': buttonClass?.includes('justify-between') }">
+          {{ formatLabel(selectedFolderItem.name) }}
+        </span>
+        <ChevronDown
+          class="absolute right-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted transition-transform shrink-0"
+          :class="isOpen ? 'rotate-180 text-brand' : 'group-hover:text-ink'"
+        />
       </span>
-      <ChevronDown
-        class="w-3.5 h-3.5 text-ink-muted transition-transform shrink-0"
-        :class="isOpen ? 'rotate-180 text-brand' : 'group-hover:text-ink'"
-      />
     </button>
 
     <!-- ドロップダウンメニュー -->

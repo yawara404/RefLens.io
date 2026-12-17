@@ -3,6 +3,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy import case
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
@@ -43,11 +44,15 @@ class BoardCreate(BaseModel):
 class SaveToFolderRequest(BaseModel):
     folder_name: str
     item_ids: Optional[List[str]] = None
+    preserve_on_board_delete: bool = False
 
 class DuplicateItemsRequest(BaseModel):
     item_ids: List[str]
     offset_x: float = 32.0
     offset_y: float = 32.0
+
+class DeleteItemsRequest(BaseModel):
+    item_ids: List[str]
 
 class BoardUpdate(BaseModel):
     title: Optional[str] = None
@@ -369,10 +374,17 @@ def save_board_items_to_folder(
 
     media_ids = list({it.media_item_id for it in items if it.media_item_id})
     if media_ids:
+        updates = {MediaItem.folder_name: folder_name}
+        if payload.preserve_on_board_delete:
+            # 配置を残したまま、ボード削除時の連鎖削除から保存した資料を外す。
+            updates[MediaItem.board_id] = case(
+                (MediaItem.board_id == board_id, None),
+                else_=MediaItem.board_id,
+            )
         db.query(MediaItem).filter(
             MediaItem.id.in_(media_ids),
             MediaItem.user_id == user.id
-        ).update({MediaItem.folder_name: folder_name}, synchronize_session=False)
+        ).update(updates, synchronize_session=False)
         db.commit()
 
     return {
@@ -474,6 +486,28 @@ def duplicate_board_items(
 
     db.commit()
     return {"items": created_items}
+
+@router.post("/{board_id}/items/delete-batch")
+def delete_board_items(
+    board_id: str,
+    payload: DeleteItemsRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    board = db.query(Board).filter(Board.id == board_id, Board.user_id == user.id).first()
+    if not board:
+        raise HTTPException(status_code=404, detail="Board not found")
+
+    item_ids = list(dict.fromkeys(payload.item_ids))
+    # SQLite のパラメータ上限を超える選択でも、同じトランザクションで削除する。
+    for start in range(0, len(item_ids), 500):
+        db.query(CanvasItem).filter(
+            CanvasItem.board_id == board_id,
+            CanvasItem.id.in_(item_ids[start:start + 500]),
+        ).delete(synchronize_session=False)
+    db.commit()
+    return {"message": "Items deleted"}
+
 
 @router.delete("/{board_id}/items/{item_id}")
 def delete_canvas_item(

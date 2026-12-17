@@ -321,3 +321,14 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* =========================================================
+   キーボード操作時のフォーカスリング
+   Tailwind の focus:outline-none より優先し、全操作要素で
+   WCAG 2.4.7 / 2.4.11 相当の視認性を確保する。
+   （@layer の外に置くことで utilities より優先される）
+   ========================================================= */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-default);
+  outline-offset: 2px;
+}

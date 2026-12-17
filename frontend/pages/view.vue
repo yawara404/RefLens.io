@@ -33,8 +33,9 @@ import PixivImage from '~/components/ui/PixivImage.vue'
 import PixivPager from '~/components/ui/PixivPager.vue'
 import QuickLookModal from '~/components/browser/QuickLookModal.vue'
 import FolderSelectDropdown from '~/components/ui/FolderSelectDropdown.vue'
+import PixivSaveMenu from '~/components/ui/PixivSaveMenu.vue'
 import BookmarkActionsMenu from '~/components/ui/BookmarkActionsMenu.vue'
-import type { BookmarkItem } from '~/types'
+import type { BookmarkItem, Board } from '~/types'
 import { useBoardStore } from '~/stores/boardStore'
 import { useAuthStore } from '~/stores/authStore'
 import { usePixiv, type PixivArtwork } from '~/composables/usePixiv'
@@ -113,6 +114,7 @@ const isFilterModalOpen = ref(false)
 const selectedTargetFolder = ref<string>('All References')
 const selectedSavedFolderFilter = ref<string | null>(null)
 const dragOverSavedFolder = ref<string | null>(null)
+const availableBoards = ref<Pick<Board, 'id' | 'title'>[]>([])
 
 
 const activeCategoryLabel = computed(
@@ -368,6 +370,33 @@ async function ensureBoardId(): Promise<string | null> {
   return null
 }
 
+async function loadAvailableBoards() {
+  try {
+    availableBoards.value = await boardStore.fetchBoardTabs()
+  } catch {
+    availableBoards.value = []
+  }
+}
+
+async function handlePlaceOnCanvasTo(boardId: string) {
+  if (!boardId || pixiv.isImporting.value) return
+  const ids = [...pixiv.selectedIds.value]
+  if (!ids.length) return
+
+  const targetFolder = selectedTargetFolder.value || 'All References'
+  isPlacing.value = true
+  const placed = await pixiv.stockToCanvas(ids, boardId, undefined, undefined, targetFolder)
+  isPlacing.value = false
+  if (!placed) return
+  const count = ids.length
+
+  const title = availableBoards.value.find(board => board.id === boardId)?.title || 'キャンバス'
+  toast.success(`${count} 作品を「${title}」へ追加しました`, 'ライブラリにも保存されています')
+  pixiv.clearSelection()
+  await Promise.all([boardStore.fetchBookmarks(), boardStore.fetchFolders()])
+  await navigateTo(`/board/${boardId}`)
+}
+
 async function handleStashDetail() {
   if (activeArtwork.value) await handleStash(activeArtwork.value)
 }
@@ -427,14 +456,6 @@ async function onDropBookmarkOnSavedFolder(folderName: string, event: DragEvent)
   await handleMoveBookmark(item, folderName)
 }
 
-async function placeSelectedOnCanvas() {
-  await handlePlaceOnCanvas()
-}
-
-async function stashSelected() {
-  await handleStash()
-}
-
 async function placeActiveOnCanvas() {
   if (activeArtwork.value) await handlePlaceOnCanvas(activeArtwork.value)
 }
@@ -467,10 +488,11 @@ async function handlePlaceOnCanvas(artwork?: PixivArtwork) {
 
   isPlacing.value = true
   const targetFolder = selectedTargetFolder.value || 'All References'
-  const count = await pixiv.stockToCanvas(ids, boardId, undefined, undefined, targetFolder)
+  const placed = await pixiv.stockToCanvas(ids, boardId, undefined, undefined, targetFolder)
   isPlacing.value = false
 
-  if (!count) return
+  if (!placed) return
+  const count = ids.length
 
   toast.success(`${count} 作品をキャンバスへ配置しました`)
   if (artwork) closeDetail()
@@ -497,6 +519,7 @@ async function onAuthChanged() {
   const category = activeCategory.value
   pixiv.clearSelection()
   await pixiv.fetchStatus()
+  void loadAvailableBoards()
   if (category === 'saved') {
     await boardStore.fetchBookmarks()
   } else {
@@ -534,6 +557,7 @@ onMounted(async () => {
   document.addEventListener('click', onDocumentClickForPixivSuggest)
   await pixiv.init()
   boardStore.fetchBookmarks()
+  void loadAvailableBoards()
 
   // ログイン / ログアウトでユーザーごとに変わる
   // pixiv の接続状態（トークンはユーザーごとに持つ）を取り直す
@@ -680,6 +704,7 @@ onUnmounted(() => {
 
       <!-- メイン: 接続状態・検索バー + 作品グリッド（一体でスクロール） -->
       <main id="main-content" ref="viewMainRef" tabindex="-1" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 md:px-6 pt-2.5 sm:pt-4 pb-8 min-w-0 space-y-3 sm:space-y-4 focus:outline-none">
+        <h1 class="sr-only">pixiv作品を探す・ライブラリやキャンバスへ保存</h1>
         <!-- 検索・カテゴリ・フィルタパネル（モバイルでも見切れず操作しやすい2段構成） -->
         <section class="p-2.5 sm:p-3.5 rounded-2xl border border-canvas-border bg-canvas-panel space-y-2.5" aria-label="pixiv検索と絞り込み">
           <!-- 上段: ステータス + モーダル起動ボタン + 再読み込み -->
@@ -1136,55 +1161,62 @@ onUnmounted(() => {
       class="fixed bottom-safe inset-x-0 z-40 flex justify-center px-3 sm:px-4 pointer-events-none"
     >
       <div
-        class="pointer-events-auto flex flex-wrap items-center justify-center gap-2 sm:gap-3 floating-bar px-3 sm:px-4 py-2 rounded-2xl animate-slide-up max-w-full"
+        class="pointer-events-auto flex w-full flex-col gap-2 rounded-2xl floating-bar px-3 py-2 animate-slide-up max-w-full sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:justify-center sm:gap-3 sm:px-4"
       >
-        <button
-          type="button"
-          class="text-[11px] text-ink-subtle hover:text-ink transition-colors whitespace-nowrap"
-          @click="toggleSelectAll"
-        >
-          {{ allSelected ? '選択解除' : 'すべて選択' }}
-        </button>
-        <span class="text-[11px] text-ink-muted whitespace-nowrap">
-          <span class="text-ink font-semibold">{{ pixiv.selectedIds.value.length }}</span> 件選択中
-        </span>
-        <div class="h-4 w-px bg-canvas-border hidden sm:block" />
-        <div class="flex items-center gap-1">
-          <span class="text-[10px] text-ink-subtle hidden sm:inline">保存先:</span>
-          <FolderSelectDropdown
-            v-model="selectedTargetFolder"
-            compact
-            align="top"
-          />
+        <div class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-start">
+          <button
+            type="button"
+            class="text-[11px] text-ink-subtle hover:text-ink transition-colors whitespace-nowrap"
+            @click="toggleSelectAll"
+          >
+            {{ allSelected ? '選択解除' : 'すべて選択' }}
+          </button>
+          <span class="text-[11px] text-ink-muted whitespace-nowrap">
+            <span class="text-ink font-semibold">{{ pixiv.selectedIds.value.length }}</span> 件選択中
+          </span>
+          <div class="h-4 w-px bg-canvas-border hidden sm:block" />
+          <div class="ml-auto flex items-center gap-1 sm:ml-0">
+            <span class="text-[10px] text-ink-subtle hidden sm:inline">保存先:</span>
+            <FolderSelectDropdown
+              v-model="selectedTargetFolder"
+              compact
+              align="top"
+            />
+          </div>
         </div>
-        <button
-          type="button"
-          class="px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-pixiv text-white hover:bg-pixiv-hover transition-colors disabled:opacity-50 flex items-center gap-1 whitespace-nowrap shadow-sm"
-          :disabled="isStashing || pixiv.isImporting.value"
-          @click="stashSelected"
-        >
-          <RefreshCw v-if="isStashing" class="w-3 h-3 animate-spin" />
-          <Bookmark v-else class="w-3 h-3" />
-          {{ isStashing ? '保存中...' : 'ライブラリへ' }}
-        </button>
-        <button
-          type="button"
-          class="px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand text-brand-fg hover:bg-brand-hover transition-colors disabled:opacity-50 flex items-center gap-1 whitespace-nowrap"
-          :disabled="pixiv.isImporting.value"
-          @click="placeSelectedOnCanvas"
-        >
-          <Layers class="w-3 h-3" />
-          キャンバスへ
-        </button>
-        <button
-          type="button"
-          class="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors"
-          title="選択をクリア"
-          aria-label="選択をクリア"
-          @click="pixiv.clearSelection(); isMultiSelectMode = false"
-        >
-          <X class="w-3.5 h-3.5" />
-        </button>
+
+        <div class="grid w-full grid-cols-[1fr_1fr_auto] items-center gap-2 sm:flex sm:w-auto sm:items-center sm:gap-2">
+          <div class="min-w-0 [&>button]:w-full [&>button]:justify-center sm:[&>button]:w-auto sm:[&>button]:justify-start">
+            <PixivSaveMenu
+              :disabled="!pixiv.selectedIds.value.length || pixiv.isImporting.value"
+              :busy="isStashing"
+              mode="library"
+              label="ライブラリへ"
+              @library="handleStash"
+            />
+          </div>
+          <div class="min-w-0 [&>button]:w-full [&>button]:justify-center sm:[&>button]:w-auto sm:[&>button]:justify-start">
+            <PixivSaveMenu
+              :boards="availableBoards"
+              :current-board-id="boardStore.currentBoard?.id"
+              :disabled="!pixiv.selectedIds.value.length || pixiv.isImporting.value"
+              :busy="isPlacing"
+              mode="canvas"
+              label="キャンバスへ"
+              @open="loadAvailableBoards"
+              @canvas="handlePlaceOnCanvasTo"
+            />
+          </div>
+          <button
+            type="button"
+            class="justify-self-center rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-canvas-hover hover:text-ink"
+            title="選択をクリア"
+            aria-label="選択をクリア"
+            @click="pixiv.clearSelection(); isMultiSelectMode = false"
+          >
+            <X class="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
     </div>
 

@@ -15,7 +15,9 @@ import {
   Eye,
   LayoutGrid,
   List,
+  Maximize2,
   Check,
+  CheckSquare,
   RotateCcw,
   X,
   Sparkles,
@@ -23,10 +25,11 @@ import {
   Loader2,
 } from 'lucide-vue-next'
 import { useSearchSuggest } from '~/composables/useSearchSuggest'
-import type { BookmarkItem, FolderItem } from '~/types'
+import type { BookmarkItem, CanvasItem, FolderItem } from '~/types'
 import { useBoardStore } from '~/stores/boardStore'
 import { useAuthStore } from '~/stores/authStore'
 import { useMediaUrl } from '~/composables/useMediaUrl'
+import { isTypingTarget } from '~/utils/dom'
 import { useToast } from '~/composables/useToast'
 import { usePixiv, type PixivArtwork } from '~/composables/usePixiv'
 import PixivImage from '~/components/ui/PixivImage.vue'
@@ -36,6 +39,7 @@ import { buildBookmarkCorpus, topAiTags } from '~/utils/bookmarks'
 import { formatFolderLabel } from '~/utils/folders'
 
 const props = defineProps<{ boardId: string; insightOpen?: boolean }>()
+const emit = defineEmits<{ placed: [items: CanvasItem[]] }>()
 
 const boardStore = useBoardStore()
 const auth = useAuthStore()
@@ -55,6 +59,11 @@ const viewMode = ref<'grid' | 'list'>('grid')
 const browserWidth = ref(380)
 const isResizing = ref(false)
 const selectedBookmarkId = ref<string | null>(null)
+const isSelectionMode = ref(false)
+const selectedIds = ref<string[]>([])
+const selectedSet = computed(() => new Set(selectedIds.value))
+const selectionAnchorId = ref<string | null>(null)
+const isPlacingSelection = ref(false)
 
 const showUrlInput = ref(false)
 const inputUrl = ref('')
@@ -124,6 +133,9 @@ const visibleFolders = computed<FolderItem[]>(() =>
     return getFolderBookmarks(f).length > 0 || boardStore.selectedFolder === f.name
   })
 )
+const showFolderStrip = computed(() =>
+  activeTab.value === 'library' && (visibleFolders.value.length > 1 || isPixivFeedMode.value),
+)
 
 function getFolderPreviewThumbs(folder: FolderItem): string[] {
   return getFolderBookmarks(folder)
@@ -184,6 +196,103 @@ const displayedPixivBookmarks = computed(() => {
     : pixiv.items.value
 })
 
+const visibleSelectionIds = computed(() => {
+  if (activeTab.value === 'folders') return []
+  if (isPixivFeedMode.value) {
+    if (!pixiv.isConnected.value || pixiv.isLoading.value) return []
+    return displayedPixivBookmarks.value.map(item => item.id)
+  }
+  return displayedBookmarks.value.map(item => item.id)
+})
+const allVisibleSelected = computed(() => visibleSelectionIds.value.length > 0
+  && visibleSelectionIds.value.every(id => selectedSet.value.has(id)))
+
+function clearSelection() {
+  selectedIds.value = []
+  selectionAnchorId.value = null
+  selectedBookmarkId.value = null
+  isSelectionMode.value = false
+}
+
+function toggleSelectionMode() {
+  if (isSelectionMode.value) clearSelection()
+  else isSelectionMode.value = true
+}
+
+function toggleSelected(id: string) {
+  if (isPlacingSelection.value) return
+  const next = new Set(selectedIds.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selectedIds.value = [...next]
+  selectionAnchorId.value = id
+  isSelectionMode.value = true
+}
+
+function selectFromEvent(id: string, event: MouseEvent | KeyboardEvent) {
+  if (!isSelectionMode.value && !event.shiftKey && !event.metaKey && !event.ctrlKey) return false
+  if (isPlacingSelection.value) return true
+  const visible = visibleSelectionIds.value
+  const from = selectionAnchorId.value ? visible.indexOf(selectionAnchorId.value) : -1
+  const to = visible.indexOf(id)
+  if (event.shiftKey && from !== -1 && to !== -1) {
+    const range = visible.slice(Math.min(from, to), Math.max(from, to) + 1)
+    selectedIds.value = [...new Set([...selectedIds.value, ...range])]
+  } else {
+    toggleSelected(id)
+  }
+  return true
+}
+
+function selectAllVisible() {
+  if (isPlacingSelection.value) return
+  selectedIds.value = allVisibleSelected.value ? [] : [...visibleSelectionIds.value]
+  selectionAnchorId.value = selectedIds.value[0] || null
+  isSelectionMode.value = true
+}
+
+watch([activeTab, isPixivFeedMode], clearSelection)
+watch(visibleSelectionIds, (ids) => {
+  const visible = new Set(ids)
+  selectedIds.value = selectedIds.value.filter(id => visible.has(id))
+  if (selectionAnchorId.value && !visible.has(selectionAnchorId.value)) selectionAnchorId.value = null
+  if (selectedBookmarkId.value && !visible.has(selectedBookmarkId.value)) selectedBookmarkId.value = null
+})
+
+function activateBookmark(item: BookmarkItem, event: MouseEvent | KeyboardEvent, action?: () => void) {
+  if (selectFromEvent(item.id, event)) return
+  selectedBookmarkId.value = item.id
+  action?.()
+}
+
+async function placeSelection() {
+  if (isPlacingSelection.value || pixiv.isImporting.value || !selectedIds.value.length) return
+  const ids = visibleSelectionIds.value.filter(id => selectedSet.value.has(id))
+  if (!ids.length) return
+  const boardId = props.boardId
+  isPlacingSelection.value = true
+  try {
+    if (isPixivFeedMode.value) {
+      const existing = new Set(boardStore.items.map(item => item.id))
+      const placed = await pixiv.stockToCanvas(ids, boardId)
+      if (!placed) return
+      const board = await boardStore.reloadCurrentBoard(boardId)
+      const added = board?.items?.filter(item => !existing.has(item.id)) || []
+      if (added.length) emit('placed', added)
+      await boardStore.fetchBookmarks()
+      toast.success('選択したPixiv作品をキャンバスへ配置しました')
+    } else {
+      const added = await boardStore.placeBookmarksOnBoard(ids, boardId)
+      if (!added.length) return
+      emit('placed', added)
+      toast.success(`${added.length}件のブックマークをキャンバスへ配置しました`)
+    }
+    clearSelection()
+  } finally {
+    isPlacingSelection.value = false
+  }
+}
+
 async function loadPixivBookmarks() {
   await pixiv.fetchStatus()
   if (pixiv.isConnected.value) await pixiv.loadFeed('bookmarks', 1)
@@ -195,9 +304,10 @@ function openAccountSwitcher() {
 
 async function placePixivBookmark(item: PixivArtwork) {
   if (pixiv.isImporting.value) return
+  const boardId = props.boardId
   const coords = boardStore.getNextPlacementCoords()
-  if (await pixiv.stockToCanvas([item.id], props.boardId, coords.x, coords.y)) {
-    await boardStore.loadBoard(props.boardId)
+  if (await pixiv.stockToCanvas([item.id], boardId, coords.x, coords.y)) {
+    await boardStore.reloadCurrentBoard(boardId)
     await boardStore.fetchBookmarks()
     toast.success('キャンバスへ配置しました', item.title)
   }
@@ -325,8 +435,9 @@ async function handleDeleteBookmark(item: BookmarkItem) {
 }
 
 async function handlePlaceOnBoard(item: BookmarkItem) {
-  await boardStore.placeBookmarkOnBoard(item.id)
-  toast.success('キャンバスへ配置しました', item.title)
+  if (await boardStore.placeBookmarkOnBoard(item.id)) {
+    toast.success('キャンバスへ配置しました', item.title)
+  }
 }
 
 // -------------------------------------------------------------
@@ -368,33 +479,50 @@ function startResize(e: MouseEvent) {
 // キーボード: 削除とクイックルック
 // -------------------------------------------------------------
 function onKeyDown(e: KeyboardEvent) {
-  if (isPixivFeedMode.value) return
-  const target = e.target as HTMLElement
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
-  if (!selectedBookmarkId.value) return
-
-  if (e.key === 'Delete' || e.key === 'Backspace') {
+  if (e.defaultPrevented || e.isComposing || isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && visibleSelectionIds.value.length) {
+    // キャンバス側がアクティブなときは、ブラウザ内にフォーカスが残っていても横取りしない
+    if (boardStore.selectionTarget !== 'browser') return
     e.preventDefault()
-    boardStore.deleteBookmark(selectedBookmarkId.value)
-    selectedBookmarkId.value = null
-  } else if (e.key === ' ') {
+    selectAllVisible()
+  } else if (e.key === 'Escape' && isSelectionMode.value) {
     e.preventDefault()
-    const item = boardStore.bookmarks.find(b => b.id === selectedBookmarkId.value)
-    if (item) boardStore.openQuickLook(item)
+    clearSelection()
+  } else if (!isSelectionMode.value && !isPixivFeedMode.value && selectedBookmarkId.value
+    && (e.key === 'Delete' || e.key === 'Backspace')) {
+    e.preventDefault()
+    const item = displayedBookmarks.value.find(item => item.id === selectedBookmarkId.value)
+    if (item) void handleDeleteBookmark(item)
   }
 }
 
+/** フォーカスが外れていても、ブラウザ側がアクティブなら Cmd/Ctrl+A をブラウザに限定する */
+function onGlobalKeyDown(e: KeyboardEvent) {
+  if (!boardStore.isBrowserOpen || boardStore.selectionTarget !== 'browser') return
+  if (e.defaultPrevented || e.isComposing || isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) return
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && visibleSelectionIds.value.length) {
+    e.preventDefault()
+    selectAllVisible()
+  }
+}
+
+function activateBrowserContext() {
+  boardStore.setSelectionTarget('browser')
+}
+
 onMounted(() => {
+  boardStore.setSelectionTarget('browser')
   document.addEventListener('click', onDocumentClick)
-  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keydown', onGlobalKeyDown)
   window.addEventListener('reflens:auth-changed', loadPixivBookmarks)
   if (!boardStore.hasLoadedBookmarks) boardStore.fetchBookmarks()
   if (!boardStore.folders.length) boardStore.fetchFolders()
 })
 
 onUnmounted(() => {
+  boardStore.setSelectionTarget('canvas')
   document.removeEventListener('click', onDocumentClick)
-  window.removeEventListener('keydown', onKeyDown)
+  window.removeEventListener('keydown', onGlobalKeyDown)
   window.removeEventListener('reflens:auth-changed', loadPixivBookmarks)
 })
 
@@ -410,7 +538,7 @@ const SOURCE_PILLS = [
 <template>
   <aside
     data-asset-file-browser="true"
-    class="fixed inset-x-0 top-14 bottom-0 z-40 h-[calc(100dvh-3.5rem)] w-full overflow-hidden bg-canvas-panel border-t border-canvas-border md:relative md:inset-auto md:z-30 md:h-full md:w-[var(--browser-w)] md:max-w-[55vw] md:border-t-0 shrink-0 flex flex-col border-r border-canvas-border select-none shadow-pop md:shadow-none transition-all"
+    class="absolute inset-0 z-40 h-full w-full overflow-hidden bg-canvas-panel border-t border-canvas-border md:relative md:inset-auto md:z-30 md:w-[var(--browser-w)] md:max-w-[55vw] md:border-t-0 shrink-0 flex flex-col border-r border-canvas-border select-none shadow-pop md:shadow-none transition-all"
     :class="boardStore.isCanvasDraggingToBrowser ? 'ring-2 ring-brand/60 shadow-lg' : ''"
     :style="{
       '--browser-w': `${browserWidth}px`,
@@ -419,11 +547,14 @@ const SOURCE_PILLS = [
         : undefined,
     }"
     aria-label="ブックマークブラウザ"
+    @keydown="onKeyDown"
+    @pointerdown.capture="activateBrowserContext"
+    @focusin.capture="activateBrowserContext"
   >
     <!-- 1. ヘッダー（文字切れを起こさない1行シンプル構成） -->
-    <div class="px-3.5 py-2.5 border-b border-canvas-border flex items-center justify-between gap-2 shrink-0 whitespace-nowrap">
+    <div class="px-3 py-1.5 border-b border-canvas-border flex items-center justify-between gap-2 shrink-0 whitespace-nowrap">
       <div class="flex items-center gap-2 min-w-0">
-        <div class="w-7 h-7 rounded-xl bg-brand-soft text-brand flex items-center justify-center shrink-0">
+        <div class="w-6 h-6 rounded-lg bg-brand-soft text-brand flex items-center justify-center shrink-0">
           <Bookmark class="w-3.5 h-3.5" />
         </div>
         <h2 class="text-xs font-bold text-ink truncate">ブックマーク</h2>
@@ -492,8 +623,8 @@ const SOURCE_PILLS = [
     </div>
 
     <!-- 折りたたみ式 URL保存バー -->
-    <div v-if="showUrlInput" class="px-3.5 py-2.5 bg-canvas-card border-b border-canvas-border shrink-0 space-y-2">
-      <form class="space-y-2" @submit.prevent="handleAddUrl">
+    <div v-if="showUrlInput" class="px-3 py-1.5 bg-canvas-card border-b border-canvas-border shrink-0">
+      <form class="space-y-1.5" @submit.prevent="handleAddUrl">
         <div class="relative flex items-center min-w-0">
           <Globe class="absolute left-2.5 w-3.5 h-3.5 text-ink-subtle pointer-events-none" />
           <input
@@ -534,8 +665,8 @@ const SOURCE_PILLS = [
     </div>
 
     <!-- 2. Managerと統一した 3 セクションタブ（ライブラリ / フォルダ / 検索） -->
-    <div class="px-3 py-2 border-b border-canvas-border bg-canvas-panel shrink-0">
-      <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-canvas-card border border-canvas-border-strong" role="tablist">
+    <div class="px-3 py-1 border-b border-canvas-border bg-canvas-panel shrink-0">
+      <div class="grid grid-cols-3 gap-1 p-0.5 rounded-xl bg-canvas-card border border-canvas-border-strong" role="tablist">
         <button
           type="button"
           role="tab"
@@ -580,51 +711,8 @@ const SOURCE_PILLS = [
       </div>
     </div>
 
-    <!-- 3A. ライブラリタブ時: コンパクトなフォルダ切替ピル（複数ある場合のみ表示） -->
-    <div
-      v-if="activeTab === 'library' && (visibleFolders.length > 1 || isPixivFeedMode)"
-      class="px-3 py-2 border-b border-canvas-border flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 bg-canvas-panel whitespace-nowrap"
-    >
-      <button
-        v-for="folder in visibleFolders"
-        :key="folder.name"
-        :data-folder-name="folder.name"
-        type="button"
-        class="px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 border shrink-0"
-        :class="[
-          !isPixivFeedMode && boardStore.selectedFolder === folder.name
-            ? 'bg-brand text-brand-fg border-brand font-bold'
-            : 'bg-canvas-card border-canvas-border-strong text-ink hover:bg-canvas-hover',
-          (dragOverFolderTarget === folder.name || boardStore.dragOverFolderName === folder.name) ? 'ring-2 ring-brand border-brand bg-brand-soft font-bold scale-105 shadow-sm' : '',
-        ]"
-        @dragover="onFolderBookmarkDragOver(folder, $event)"
-        @dragleave="onFolderBookmarkDragLeave(folder)"
-        @drop.prevent="onFolderBookmarkDrop(folder, $event)"
-        @click="isPixivFeedMode = false; boardStore.selectedFolder = folder.name"
-      >
-        <span
-          class="w-2 h-2 rounded-full shrink-0"
-          :style="{ backgroundColor: !isPixivFeedMode && boardStore.selectedFolder === folder.name ? '#ffffff' : (folder.color || '#6366f1') }"
-        />
-        <span>{{ formatFolderLabel(folder.name) }}</span>
-        <span class="text-[10px] font-mono opacity-85">{{ getFolderBookmarks(folder).length }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="px-2.5 py-1 rounded-full text-[11px] font-semibold whitespace-nowrap transition-colors flex items-center gap-1 border shrink-0"
-        :class="isPixivFeedMode
-          ? 'bg-pixiv text-white border-pixiv font-bold'
-          : 'bg-canvas-card border-canvas-border-strong text-ink hover:text-pixiv'"
-        @click="openPixivBookmarksFeed"
-      >
-        <Compass class="w-3 h-3 shrink-0" />
-        <span>Pixiv公開ブクマ</span>
-      </button>
-    </div>
-
     <!-- 3B. 検索タブ時: スマート検索パネル（検索サジェスト・タグ検索統合） -->
-    <div v-if="activeTab === 'search'" class="px-3 py-2.5 border-b border-canvas-border space-y-2 shrink-0 bg-canvas-panel">
+    <div v-if="activeTab === 'search'" class="px-3 py-1.5 border-b border-canvas-border space-y-1.5 shrink-0 bg-canvas-panel">
       <!-- 検索入力 + サジェストドロップダウン -->
       <div ref="searchContainerRef" class="relative">
         <div class="relative flex items-center">
@@ -726,7 +814,7 @@ const SOURCE_PILLS = [
       </div>
 
       <!-- 取得元ピル -->
-      <div class="flex items-center justify-between gap-1 pt-0.5">
+      <div class="flex items-center justify-between gap-1">
         <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
           <button
             v-for="src in SOURCE_PILLS"
@@ -755,7 +843,62 @@ const SOURCE_PILLS = [
     </div>
 
     <!-- 4. メインスクロール領域 -->
-    <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3">
+    <div
+      class="isolate flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 pb-2"
+      :class="showFolderStrip ? 'scroll-pt-[40px]' : 'pt-2'"
+    >
+      <!-- フォルダ一覧フローティングパネル（仕様）。
+           上は 4px、ブックマーク一覧との間も 4px 空ける -->
+      <div
+        v-if="showFolderStrip"
+        class="pointer-events-none sticky top-0 z-30 -mx-3"
+      >
+        <div
+          class="pointer-events-auto flex w-fit max-w-full items-center gap-2 overflow-x-auto overscroll-x-contain px-3 py-1 no-scrollbar"
+          role="group"
+          aria-label="ブックマークのフォルダ切り替え"
+        >
+          <button
+            v-for="folder in visibleFolders"
+            :key="folder.name"
+            :data-folder-name="folder.name"
+            type="button"
+            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11px] font-semibold shadow-sm transition-colors"
+            :aria-pressed="!isPixivFeedMode && boardStore.selectedFolder === folder.name"
+            :class="[
+              !isPixivFeedMode && boardStore.selectedFolder === folder.name
+                ? 'bg-brand text-brand-fg border-brand font-bold'
+                : 'bg-canvas-panel border-canvas-border-strong text-ink hover:bg-canvas-hover',
+              (dragOverFolderTarget === folder.name || boardStore.dragOverFolderName === folder.name) ? 'ring-2 ring-brand border-brand bg-brand-soft font-bold' : '',
+            ]"
+            @dragover="onFolderBookmarkDragOver(folder, $event)"
+            @dragleave="onFolderBookmarkDragLeave(folder)"
+            @drop.prevent="onFolderBookmarkDrop(folder, $event)"
+            @click="isPixivFeedMode = false; boardStore.selectedFolder = folder.name"
+          >
+            <span
+              class="w-2 h-2 rounded-full shrink-0"
+              :style="{ backgroundColor: !isPixivFeedMode && boardStore.selectedFolder === folder.name ? '#ffffff' : (folder.color || '#6366f1') }"
+            />
+            <span class="leading-none">{{ formatFolderLabel(folder.name) }}</span>
+            <span class="text-[10px] font-mono leading-none opacity-85">{{ getFolderBookmarks(folder).length }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[11px] font-semibold shadow-sm transition-colors"
+            :aria-pressed="isPixivFeedMode"
+            :class="isPixivFeedMode
+              ? 'bg-pixiv text-white border-pixiv font-bold'
+              : 'bg-canvas-panel border-canvas-border-strong text-ink hover:text-pixiv'"
+            @click="openPixivBookmarksFeed"
+          >
+            <Compass class="w-3 h-3 shrink-0" />
+            <span>Pixiv公開ブクマ</span>
+          </button>
+        </div>
+      </div>
+
       <!-- キャンバスからのドラッグ移動ガイドバナー -->
       <div
         v-if="boardStore.isCanvasDraggingToBrowser"
@@ -940,12 +1083,31 @@ const SOURCE_PILLS = [
             <figure
               v-for="item in displayedPixivBookmarks"
               :key="item.id"
-              draggable="true"
-              class="group rounded-xl overflow-hidden bg-canvas-card border border-canvas-border flex flex-col cursor-grab active:cursor-grabbing hover:border-canvas-border-strong transition-colors"
+              tabindex="0"
+              :draggable="!isSelectionMode"
+              class="group rounded-xl overflow-hidden bg-canvas-card border flex flex-col transition-colors"
+              :class="[
+                selectedSet.has(item.id) ? 'border-brand ring-2 ring-brand/25' : 'border-canvas-border hover:border-canvas-border-strong',
+                isSelectionMode ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
+              ]"
               @dragstart="dragPixivBookmark($event, item)"
+              @click="selectFromEvent(item.id, $event)"
+              @keydown.enter.self.prevent="selectFromEvent(item.id, $event) || placePixivBookmark(item)"
+              @keydown.space.self.prevent="selectFromEvent(item.id, $event)"
             >
               <div class="aspect-square relative bg-canvas-sunken overflow-hidden">
                 <PixivImage :src="item.image_url" :alt="item.title" class="w-full h-full object-cover pointer-events-none" loading="lazy" />
+                <button
+                  v-if="isSelectionMode"
+                  type="button"
+                  class="absolute top-1 left-1 grid h-10 w-10 place-items-center rounded-lg border border-canvas-border bg-canvas-panel text-brand"
+                  :aria-label="`${item.title}を選択`"
+                  :aria-pressed="selectedSet.has(item.id)"
+                  :disabled="isPlacingSelection"
+                  @click.stop="toggleSelected(item.id)"
+                >
+                  <Check v-if="selectedSet.has(item.id)" class="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
               <figcaption class="p-2 flex flex-col gap-1.5 flex-1 justify-between">
                 <div class="min-w-0">
@@ -953,10 +1115,11 @@ const SOURCE_PILLS = [
                   <p class="text-[10px] text-ink-subtle truncate">{{ item.author_name }}</p>
                 </div>
                 <button
+                  v-if="!isSelectionMode"
                   type="button"
                   class="w-full py-1.5 rounded-lg bg-pixiv hover:bg-pixiv-hover text-white text-[11px] font-bold transition-colors flex items-center justify-center gap-1 disabled:opacity-40 whitespace-nowrap"
                   :disabled="pixiv.isImporting.value"
-                  @click="placePixivBookmark(item)"
+                  @click.stop="placePixivBookmark(item)"
                 >
                   <Plus class="w-3.5 h-3.5 shrink-0" />
                   <span>キャンバスへ配置</span>
@@ -991,26 +1154,30 @@ const SOURCE_PILLS = [
         </div>
 
         <!-- 2列グリッド（Managerのカードデザインと統一） -->
-        <div v-else-if="viewMode === 'grid'" class="grid grid-cols-2 gap-2.5">
+        <div v-else-if="viewMode === 'grid'" class="grid grid-cols-2 gap-2">
           <article
             v-for="item in displayedBookmarks"
             :key="item.id"
             tabindex="0"
-            draggable="true"
-            class="group rounded-xl overflow-hidden bg-canvas-card border transition-all flex flex-col cursor-grab active:cursor-grabbing"
-            :class="selectedBookmarkId === item.id
-              ? 'border-brand ring-2 ring-brand/25'
-              : 'border-canvas-border hover:border-canvas-border-strong'"
+            :draggable="!isSelectionMode"
+            class="group rounded-xl overflow-hidden bg-canvas-card border transition-all flex flex-col"
+            :class="[
+              (isSelectionMode ? selectedSet.has(item.id) : selectedBookmarkId === item.id)
+                ? 'border-brand ring-2 ring-brand/25'
+                : 'border-canvas-border hover:border-canvas-border-strong',
+              isSelectionMode ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
+            ]"
             @dragstart="onDragStart($event, item)"
-            @click="selectedBookmarkId = item.id"
-            @focus="selectedBookmarkId = item.id"
-            @keydown.enter.self.prevent="handlePlaceOnBoard(item)"
+            @click="activateBookmark(item, $event)"
+            @focus.self="!isSelectionMode && (selectedBookmarkId = item.id)"
+            @keydown.enter.self.prevent="activateBookmark(item, $event, () => handlePlaceOnBoard(item))"
+            @keydown.space.self.prevent="activateBookmark(item, $event, () => boardStore.openQuickLook(item))"
           >
             <!-- サムネイル（クリックでQuickLook拡大プレビュー） -->
             <div
               class="relative aspect-square bg-canvas-sunken overflow-hidden cursor-pointer"
-              title="クリックで拡大プレビュー"
-              @click.stop="boardStore.openQuickLook(item)"
+              :title="isSelectionMode ? undefined : 'クリックで拡大プレビュー'"
+              @click.stop="activateBookmark(item, $event, () => boardStore.openQuickLook(item))"
             >
               <img
                 :src="resolveImageUrl(item.file_path)"
@@ -1019,6 +1186,18 @@ const SOURCE_PILLS = [
                 loading="lazy"
                 draggable="false"
               >
+
+              <button
+                v-if="isSelectionMode"
+                type="button"
+                class="absolute top-1 left-1 z-10 grid h-10 w-10 place-items-center rounded-lg border border-canvas-border bg-canvas-panel text-brand"
+                :aria-label="`${item.title}を選択`"
+                :aria-pressed="selectedSet.has(item.id)"
+                :disabled="isPlacingSelection"
+                @click.stop="toggleSelected(item.id)"
+              >
+                <Check v-if="selectedSet.has(item.id)" class="h-4 w-4" aria-hidden="true" />
+              </button>
 
               <!-- 左上: ソースバッジ -->
               <span
@@ -1059,7 +1238,7 @@ const SOURCE_PILLS = [
             </div>
 
             <!-- カード情報 + 配置ボタン -->
-            <div class="p-2 flex flex-col gap-1.5 flex-1 justify-between bg-canvas-card border-t border-canvas-border">
+            <div class="px-2 py-1.5 flex flex-col gap-1 flex-1 justify-between bg-canvas-card border-t border-canvas-border">
               <div class="min-w-0">
                 <p class="text-[11px] font-bold text-ink truncate leading-tight" :title="item.title">
                   {{ item.title }}
@@ -1068,7 +1247,7 @@ const SOURCE_PILLS = [
                   <p class="text-[10px] font-medium text-ink-muted truncate">
                     {{ item.author_name || formatFolderLabel(item.folder_name) }}
                   </p>
-                  <div class="flex items-center gap-0.5 shrink-0">
+                  <div v-if="!isSelectionMode" class="flex items-center gap-0.5 shrink-0">
                     <button
                       type="button"
                       class="p-1 rounded text-ink-subtle hover:text-ink hover:bg-canvas-hover transition-colors"
@@ -1101,6 +1280,7 @@ const SOURCE_PILLS = [
               </div>
 
               <button
+                v-if="!isSelectionMode"
                 type="button"
                 class="w-full py-1.5 px-2 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
                 :class="isPlacedOnBoard(item)
@@ -1116,17 +1296,34 @@ const SOURCE_PILLS = [
         </div>
 
         <!-- リスト表示 -->
-        <div v-else class="space-y-1.5">
+        <div v-else class="space-y-1">
           <div
             v-for="item in displayedBookmarks"
             :key="item.id"
             tabindex="0"
-            draggable="true"
-            class="group p-2 rounded-xl border border-canvas-border bg-canvas-card hover:border-canvas-border-strong transition-colors cursor-grab active:cursor-grabbing flex items-center gap-2.5"
+            :draggable="!isSelectionMode"
+            class="group px-2 py-1.5 rounded-xl border bg-canvas-card transition-colors flex items-center gap-2.5"
+            :class="[
+              selectedSet.has(item.id) ? 'border-brand ring-2 ring-brand/25' : 'border-canvas-border hover:border-canvas-border-strong',
+              isSelectionMode ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
+            ]"
             @dragstart="onDragStart($event, item)"
-            @click="boardStore.openQuickLook(item)"
-            @keydown.enter.self.prevent="handlePlaceOnBoard(item)"
+            @click="activateBookmark(item, $event, () => boardStore.openQuickLook(item))"
+            @focus.self="!isSelectionMode && (selectedBookmarkId = item.id)"
+            @keydown.enter.self.prevent="activateBookmark(item, $event, () => handlePlaceOnBoard(item))"
+            @keydown.space.self.prevent="activateBookmark(item, $event, () => boardStore.openQuickLook(item))"
           >
+            <button
+              v-if="isSelectionMode"
+              type="button"
+              class="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-canvas-border bg-canvas-panel text-brand"
+              :aria-label="`${item.title}を選択`"
+              :aria-pressed="selectedSet.has(item.id)"
+              :disabled="isPlacingSelection"
+              @click.stop="toggleSelected(item.id)"
+            >
+              <Check v-if="selectedSet.has(item.id)" class="h-4 w-4" aria-hidden="true" />
+            </button>
             <img
               :src="resolveImageUrl(item.file_path)"
               :alt="item.title"
@@ -1148,12 +1345,14 @@ const SOURCE_PILLS = [
               </p>
             </div>
             <BookmarkActionsMenu
+              v-if="!isSelectionMode"
               :item="item"
               @place="handlePlaceOnBoard(item)"
               @move="handleMoveBookmark(item, $event)"
               @delete="handleDeleteBookmark(item)"
             />
             <button
+              v-if="!isSelectionMode"
               type="button"
               class="px-2.5 py-1.5 rounded-lg bg-brand hover:bg-brand-hover text-brand-fg text-[11px] font-bold transition-colors shrink-0 flex items-center gap-1 whitespace-nowrap"
               @click.stop="handlePlaceOnBoard(item)"
@@ -1166,32 +1365,76 @@ const SOURCE_PILLS = [
       </div>
     </div>
 
-    <!-- 5. フッター -->
-    <div class="px-3.5 py-2 border-t border-canvas-border flex items-center justify-between gap-2 text-[11px] bg-canvas-panel shrink-0 whitespace-nowrap">
-      <span class="text-ink-subtle font-mono" aria-live="polite">
-        {{ isPixivFeedMode ? `${displayedPixivBookmarks.length} 件表示` : `${displayedBookmarks.length} 件表示` }}
+    <div
+      class="flex shrink-0 items-center justify-between gap-1 whitespace-nowrap border-t border-canvas-border px-2 text-[11px] sm:px-3"
+      :class="isSelectionMode ? 'bg-canvas-card' : 'bg-canvas-panel'"
+      :role="isSelectionMode ? 'group' : undefined"
+      :aria-label="isSelectionMode ? '選択したブックマークの操作' : undefined"
+    >
+      <span class="min-w-0 truncate font-mono" :class="isSelectionMode ? 'font-semibold text-ink' : 'text-ink-subtle'" aria-live="polite">
+        {{ isSelectionMode
+          ? `${selectedIds.length}件選択`
+          : `${isPixivFeedMode ? displayedPixivBookmarks.length : displayedBookmarks.length} 件表示` }}
       </span>
 
-      <div class="flex items-center gap-2">
+      <div class="flex shrink-0 items-center gap-0.5">
+        <template v-if="isSelectionMode">
+          <button
+            type="button"
+            class="min-h-11 rounded-lg px-1.5 text-xs font-semibold text-ink-muted hover:bg-canvas-hover disabled:opacity-50"
+            :disabled="!visibleSelectionIds.length || isPlacingSelection"
+            @click="selectAllVisible"
+          >
+            {{ allVisibleSelected ? '全解除' : '全選択' }}
+          </button>
+          <button
+            type="button"
+            class="flex min-h-11 items-center rounded-lg px-0.5 text-xs font-bold text-brand-fg disabled:opacity-50"
+            :disabled="!selectedIds.length || isPlacingSelection || pixiv.isImporting.value"
+            @click="placeSelection"
+          >
+            <span class="rounded-lg bg-brand px-2 py-1.5 hover:bg-brand-hover">
+              {{ isPlacingSelection ? '配置中…' : 'まとめて配置' }}
+            </span>
+          </button>
+        </template>
         <button
-          v-if="selectedBookmarkId && !isPixivFeedMode"
+          v-if="visibleSelectionIds.length || isSelectionMode"
           type="button"
-          class="px-2 py-1 rounded-lg text-ink-subtle hover:text-danger hover:bg-danger-soft transition-colors flex items-center gap-1"
+          class="flex min-h-11 items-center rounded-lg text-xs font-semibold text-ink-muted transition-colors hover:bg-canvas-hover disabled:opacity-50"
+          :class="isSelectionMode ? 'w-11 justify-center' : 'gap-1 px-1.5'"
+          :aria-label="isSelectionMode ? '複数選択を終了' : '複数選択'"
+          :title="isSelectionMode ? '複数選択を終了' : undefined"
+          :aria-pressed="isSelectionMode"
+          :disabled="isPlacingSelection"
+          @click="toggleSelectionMode"
+        >
+          <component :is="isSelectionMode ? X : CheckSquare" class="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span v-if="!isSelectionMode">複数選択</span>
+        </button>
+        <button
+          v-if="selectedBookmarkId && !isSelectionMode && !isPixivFeedMode"
+          type="button"
+          class="min-h-11 px-2 rounded-lg text-ink-subtle hover:text-danger hover:bg-danger-soft transition-colors flex items-center gap-1"
           title="選択中のブックマークを削除 (Delete)"
+          aria-label="選択中のブックマークを削除"
           @click="boardStore.deleteBookmark(selectedBookmarkId); selectedBookmarkId = null"
         >
           <Trash2 class="w-3.5 h-3.5 shrink-0" />
-          <span>削除</span>
+          <span class="hidden sm:inline">削除</span>
         </button>
 
         <button
           type="button"
-          class="md:hidden px-3 py-1 rounded-lg bg-brand text-brand-fg font-bold text-xs"
+          class="flex min-h-11 items-center justify-center rounded-lg text-xs font-bold md:hidden"
+          :class="isSelectionMode ? 'w-11 text-ink-muted hover:bg-canvas-hover' : 'px-1'"
+          aria-label="キャンバスを見る"
+          title="キャンバスを見る"
           @click="boardStore.isBrowserOpen = false"
         >
-          キャンバスを見る
+          <Maximize2 v-if="isSelectionMode" class="h-4 w-4" aria-hidden="true" />
+          <span v-else class="rounded-lg bg-brand px-2 py-1.5 text-brand-fg hover:bg-brand-hover">キャンバスを見る</span>
         </button>
-        <span class="hidden md:inline text-ink-subtle">ドラッグ＆ドロップ配置対応</span>
       </div>
     </div>
 

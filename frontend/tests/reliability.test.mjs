@@ -121,6 +121,51 @@ test('failed initial board load never returns a stale board', async () => {
   assert.equal(await store.loadFirstBoard(), null)
 })
 
+test('batch deletion keeps the selection on failure and removes only deleted items from history on retry', async () => {
+  const requests = []
+  const store = storeWith(async (url, options) => {
+    requests.push({ url, options })
+    if (requests.length === 1) throw new Error('offline')
+    return {}
+  })
+  store.items.push({ id: 'item-b', pos_x: 10 }, { id: 'item-c', pos_x: 20 })
+  store.recordHistory()
+  store.items[2].pos_x = 30
+  store.recordHistory()
+  store.selectedItemIds = ['item', 'item-b']
+
+  await store.deleteSelected()
+  assert.equal(store.items.length, 3)
+  assert.equal(store.selectedItemIds.length, 2)
+
+  await store.deleteSelected()
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].url, '/api/boards/board-a/items/delete-batch')
+  assert.equal(requests[1].options.method, 'POST')
+  assert.equal(JSON.stringify(requests[1].options.body), '{"item_ids":["item","item-b"]}')
+  assert.equal(store.items.length, 1)
+  assert.equal(store.selectedItemIds.length, 0)
+  assert.equal(store.canUndo, true)
+  store.undo()
+  assert.equal(store.items.length, 1)
+  assert.equal(store.items[0].id, 'item-c')
+  assert.equal(store.items[0].pos_x, 20)
+})
+
+test('an image placement response cannot append to a different canvas after switching', async () => {
+  const placement = deferred()
+  const store = storeWith(url => url.endsWith('/place-on-board')
+    ? placement.promise
+    : Promise.resolve({ id: 'board-b', items: [{ id: 'existing' }] }))
+  const pending = store.placeBookmarkOnBoard('media', 10, 20)
+  await store.loadBoard('board-b')
+  placement.resolve({ item: { id: 'new-placement' } })
+  await pending
+  assert.equal(store.items.length, 1)
+  assert.equal(store.items[0].id, 'existing')
+  assert.equal(store.selectedItemIds.length, 0)
+})
+
 test('image extraction falls back to files when the items list is empty', () => {
   const { extractImagesFromDataTransfer } = loadSource('../composables/useImageProcessor.ts').useImageProcessor()
   const image = { type: 'image/png' }
@@ -293,4 +338,36 @@ test('native drag uses a bounded canvas snapshot and removes it after dragstart'
   assert.equal(removed, false)
   cleanup()
   assert.equal(removed, true)
+})
+
+test('browser open/close switches the Cmd+A selection target', () => {
+  setActivePinia(createPinia())
+  const store = loadSource('../stores/boardStore.ts', { $fetch: async () => ({}) }).useBoardStore()
+  assert.equal(store.selectionTarget, 'canvas')
+  store.toggleBrowser()
+  assert.equal(store.isBrowserOpen, true)
+  assert.equal(store.selectionTarget, 'browser')
+  store.toggleBrowser()
+  assert.equal(store.isBrowserOpen, false)
+  assert.equal(store.selectionTarget, 'canvas')
+  store.setSelectionTarget('browser')
+  assert.equal(store.selectionTarget, 'browser')
+})
+
+test('deleting the current board clears the workspace state', async () => {
+  const calls = []
+  const store = storeWith(async (url, options) => {
+    calls.push({ url, options })
+    return { message: 'Board deleted' }
+  })
+  store.selectionTarget = 'browser'
+
+  assert.equal(await store.deleteBoard('board-a'), true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, '/api/boards/board-a')
+  assert.equal(calls[0].options.method, 'DELETE')
+  assert.equal(store.currentBoard, null)
+  assert.equal(store.items.length, 0)
+  assert.equal(store.selectedItemIds.length, 0)
+  assert.equal(store.hasUnsavedChanges, false)
 })

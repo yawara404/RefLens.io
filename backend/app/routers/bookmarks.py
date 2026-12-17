@@ -36,11 +36,17 @@ class BookmarkAddRequest(BaseModel):
     pos_y: Optional[float] = 0.0
     auto_tag: Optional[bool] = None
 
-class PlaceBookmarkRequest(BaseModel):
-    board_id: str
+class BookmarkPlacement(BaseModel):
     bookmark_id: str
     pos_x: float = 0.0
     pos_y: float = 0.0
+
+class PlaceBookmarkRequest(BookmarkPlacement):
+    board_id: str
+
+class PlaceBookmarksRequest(BaseModel):
+    board_id: str
+    placements: List[BookmarkPlacement]
 
 class UpdateTagsRequest(BaseModel):
     tags: List[str]
@@ -548,6 +554,53 @@ def place_bookmark_on_board(
     if not board:
         raise HTTPException(status_code=404, detail="Board not found")
 
+    max_z = db.query(CanvasItem).filter(CanvasItem.board_id == board.id).count() + 1
+    canvas_item = _bookmark_canvas_item(board.id, media, payload, max_z)
+    db.add(canvas_item)
+    db.flush()
+    item = _serialize_bookmark_placement(canvas_item, media)
+    db.commit()
+    return {"success": True, "item": item}
+
+
+@router.post("/place-on-board/batch")
+def place_bookmarks_on_board(
+    payload: PlaceBookmarksRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """選択したブックマークを同じトランザクションで配置する。"""
+    board = db.query(Board).filter(Board.id == payload.board_id, Board.user_id == user.id).first()
+    if not board:
+        raise HTTPException(status_code=404, detail="Board not found")
+
+    placements = {}
+    for placement in payload.placements:
+        placements.setdefault(placement.bookmark_id, placement)
+    bookmark_ids = list(placements)
+    media_by_id = {}
+    for start in range(0, len(bookmark_ids), 500):
+        media = db.query(MediaItem).options(joinedload(MediaItem.ai_analysis)).filter(
+            MediaItem.user_id == user.id,
+            MediaItem.id.in_(bookmark_ids[start:start + 500]),
+        ).all()
+        media_by_id.update((item.id, item) for item in media)
+    if len(media_by_id) != len(bookmark_ids):
+        raise HTTPException(status_code=404, detail="Bookmark not found")
+
+    top_z = db.query(func.max(CanvasItem.z_index)).filter(CanvasItem.board_id == board.id).scalar() or 0
+    items = [
+        _bookmark_canvas_item(board.id, media_by_id[bookmark_id], placements[bookmark_id], top_z + index)
+        for index, bookmark_id in enumerate(bookmark_ids, start=1)
+    ]
+    db.add_all(items)
+    db.flush()
+    result = [_serialize_bookmark_placement(item, media_by_id[item.media_item_id]) for item in items]
+    db.commit()
+    return {"items": result}
+
+
+def _bookmark_canvas_item(board_id: str, media: MediaItem, placement: BookmarkPlacement, z_index: int):
     aspect_ratio = media.aspect_ratio if media.aspect_ratio > 0 else 1.0
     max_dim = 360.0
     if media.width >= media.height:
@@ -557,65 +610,59 @@ def place_bookmark_on_board(
         item_h = max_dim
         item_w = max_dim * aspect_ratio
 
-    max_z = db.query(CanvasItem).filter(CanvasItem.board_id == payload.board_id).count() + 1
-
-    canvas_item = CanvasItem(
-        board_id=payload.board_id,
+    return CanvasItem(
+        board_id=board_id,
         media_item_id=media.id,
-        pos_x=payload.pos_x,
-        pos_y=payload.pos_y,
+        pos_x=placement.pos_x,
+        pos_y=placement.pos_y,
         width=item_w,
         height=item_h,
-        z_index=max_z,
+        z_index=z_index,
         caption=media.title or media.original_file_name
     )
-    db.add(canvas_item)
-    db.commit()
-    db.refresh(canvas_item)
 
+
+def _serialize_bookmark_placement(canvas_item: CanvasItem, media: MediaItem):
     ai = media.ai_analysis
     return {
-        "success": True,
-        "item": {
-            "id": canvas_item.id,
-            "board_id": canvas_item.board_id,
-            "media_item_id": media.id,
-            "pos_x": canvas_item.pos_x,
-            "pos_y": canvas_item.pos_y,
-            "width": canvas_item.width,
-            "height": canvas_item.height,
-            "rotation": canvas_item.rotation,
-            "z_index": canvas_item.z_index,
-            "is_flipped_h": canvas_item.is_flipped_h,
-            "is_flipped_v": canvas_item.is_flipped_v,
-            "is_grayscale": canvas_item.is_grayscale,
-            "opacity": canvas_item.opacity,
-            "border_color": canvas_item.border_color,
-            "border_width": canvas_item.border_width,
-            "is_locked": canvas_item.is_locked,
-            "caption": canvas_item.caption,
-            "media": {
-                "id": media.id,
-                "file_path": media.file_path,
-                "source_type": media.source_type,
-                "ai_analysis_policy": media.ai_analysis_policy,
-                "source_url": media.source_url,
-                "original_file_name": media.original_file_name,
-                "author_name": media.author_name,
-                "favicon_url": media.favicon_url,
-                "width": media.width,
-                "height": media.height,
-                "aspect_ratio": media.aspect_ratio,
-            },
-            "ai_analysis": {
-                "composition": ai.composition,
-                "lighting": ai.lighting,
-                "pose_anatomy": ai.pose_anatomy,
-                "costume_structure": ai.costume_structure,
-                "palette": ai.palette_json,
-                "tags": ai.tags_json,
-            } if ai else None
-        }
+        "id": canvas_item.id,
+        "board_id": canvas_item.board_id,
+        "media_item_id": media.id,
+        "pos_x": canvas_item.pos_x,
+        "pos_y": canvas_item.pos_y,
+        "width": canvas_item.width,
+        "height": canvas_item.height,
+        "rotation": canvas_item.rotation,
+        "z_index": canvas_item.z_index,
+        "is_flipped_h": canvas_item.is_flipped_h,
+        "is_flipped_v": canvas_item.is_flipped_v,
+        "is_grayscale": canvas_item.is_grayscale,
+        "opacity": canvas_item.opacity,
+        "border_color": canvas_item.border_color,
+        "border_width": canvas_item.border_width,
+        "is_locked": canvas_item.is_locked,
+        "caption": canvas_item.caption,
+        "media": {
+            "id": media.id,
+            "file_path": media.file_path,
+            "source_type": media.source_type,
+            "ai_analysis_policy": media.ai_analysis_policy,
+            "source_url": media.source_url,
+            "original_file_name": media.original_file_name,
+            "author_name": media.author_name,
+            "favicon_url": media.favicon_url,
+            "width": media.width,
+            "height": media.height,
+            "aspect_ratio": media.aspect_ratio,
+        },
+        "ai_analysis": {
+            "composition": ai.composition,
+            "lighting": ai.lighting,
+            "pose_anatomy": ai.pose_anatomy,
+            "costume_structure": ai.costume_structure,
+            "palette": ai.palette_json,
+            "tags": ai.tags_json,
+        } if ai else None
     }
 
 @router.put("/batch/folder")
