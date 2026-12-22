@@ -37,33 +37,13 @@
   （pixiv / Instagram / Vision LLM など。各プロバイダの報告窓口をご利用ください）
 - 対象外: 運用者側の設定（`backend/.env`・DB・トンネル。運用者側の管理責任です）
 
-## コードで実施している対策
+## 実装と運用の確認先
 
-- **パスワード**: `bcrypt`（12 rounds）。bcrypt の 72 バイト打ち切りを避けるため、
-  先に `sha256` → `base64`（44 バイト）へ正規化してからハッシュ化します
-- **JWT**: `SECRET_KEY` で HS256 署名し、`exp` を検証します。
-  `SECRET_KEY` が未設定のときはプロセスごとにランダム値を割り当てます
-  （＝公開リポジトリの既定値で動いてしまう事故を防ぐ）
-- **pixiv の認証情報**: `PIXIV_TOKEN_ENCRYPTION_KEY` による **Fernet 暗号化**を行ってから
-  DB へ保存します（`backend/app/core/pixiv_tokens.py`）。鍵が無い場合は保存せずエラーにします
-- **外部 API の取得先（SSRF 対策）**: pixiv API はスキームが `https` かつ
-  ホストが `app-api.pixiv.net` の URL だけを許可します
-- **アップロード**: 保存ファイル名はサーバー側で生成し、配信時は
-  `Path(file_path).name`（ベース名）だけを使います
-- **CORS**: `CORS_ORIGINS` の設定値のみ許可します
+| 対象 | 参照先 |
+| --- | --- |
+| アカウントとログイン | [認証API](backend/app/routers/auth.py) |
+| ボードと資料のアクセス制御 | [ボード](backend/app/routers/boards.py) · [ブックマーク](backend/app/routers/bookmarks.py) · [テスト](backend/tests/test_storage_r2.py) |
+| pixivの接続情報 | [トークンの暗号化](backend/app/core/pixiv_tokens.py) · [公開時の同期範囲](PIXIV_PUBLIC.md) |
+| 画像の保存と外部送信 | [設定例](backend/.env.example) · [解析先の一覧](README.md#analysis) |
 
-## セルフホスト運用者へ
-
-RefLens.io は自己のサーバー上で運用することを想定しています。
-公開サーバーとして運用する場合、以下は運用者ご自身の責任で行ってください。
-
-- HTTPS での公開（リバースプロキシ・トンネルの利用など）
-- `backend/.env` の保護と `chmod 600`。少なくとも以下は必ず設定してください
-  - `SECRET_KEY`（32バイト以上のランダム値）
-  - `PIXIV_TOKEN_ENCRYPTION_KEY`（Fernet キー。未設定だと pixiv 連携が使えません）
-- `backend/uploads/` と `.pixiv-cache/` を公開ディレクトリへ置かない
-  （`.gitignore` 済み。配信するのは `frontend/.output` だけにする）
-- 依存パッケージとサーバー OS の更新
-- **PHP を使う構成の場合は PHP 本体の更新**も行ってください
-  （2026-10-21 公表の RCE 2件 CVE-2026-109618 / CVE-2026-109619 の修正版:
-  PHP 8.5.12 / 8.4.27 / 8.3.36 / 8.2.35 以降）
+運用時は `backend/.env`、DB、アップロード原本、キャッシュ、ログを公開ディレクトリから分離してください。報告用の画像やログからも、認可コードを含むURL、Cookie、個人情報を除いてください。

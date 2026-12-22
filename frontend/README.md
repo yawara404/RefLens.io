@@ -1,125 +1,48 @@
-# RefLens.io — Frontend (Nuxt 3)
+# RefLens.io フロントエンド
 
-RefLens.io のフロントエンド（Nuxt 3 + Vue 3 + TypeScript + Tailwind CSS + Pinia）。
-バックエンド（FastAPI）との仕様詳細はリポジトリルートの `README.md` を参照してください。
+[プロジェクト概要](../README.md) · [画面内のヘルプ](pages/help.vue) · [CI](../.github/workflows/ci.yml)
 
-## VS Code / Nuxtr
+Nuxt 3、Vue 3、TypeScript で画面を構築し、Pinia でボードと認証状態を共有します。スタイルは [Tailwind CSS の設定](tailwind.config.js)と[共通CSS](assets/css/main.css)に分かれています。
 
-[Nuxtr](https://marketplace.visualstudio.com/items?itemName=Nuxtr.nuxtr-vscode)（Nuxt 公式 VS Code 拡張）に対応済みです。
+## 画面から実装をたどる
 
-- `frontend/` を直接 VS Code で開く → そのまま Nuxtr が有効（`frontend/.vscode/settings.json` に設定済み）
-- リポジトリルート（`RefLens.io/`）を開く → ルートの `.vscode/settings.json` の `nuxtr.monorepoMode.DirectoryName: "frontend"` により `frontend/` を Nuxt プロジェクトとして認識
+| パス | ページ | 関連する実装 |
+| --- | --- | --- |
+| `/` | [トップ / Manager](pages/index.vue) | [ヒーロー](components/landing/LandingHero.vue) · [資料一覧](components/browser/AssetFileBrowser.vue) · [プレビュー](components/browser/QuickLookModal.vue) |
+| `/view` | [View](pages/view.vue) | [pixiv連携](composables/usePixiv.ts) · [ページ送り](components/ui/PixivPager.vue) |
+| `/canvas` | [Canvas 入口](pages/canvas.vue) | [現在のボードと遷移先](composables/useWorkspaceNav.ts) |
+| `/board/:id` | [ボードとタブ](pages/board/%5Bid%5D.vue) | [キャンバス](components/canvas/InfiniteCanvas.vue) · [画像単位の操作](components/canvas/ReferenceItem.vue) |
+| `/account` | [アカウント設定](pages/account.vue) | [認証状態](stores/authStore.ts) |
 
-```bash
-npm run typecheck   # vue-tsc による型チェック
-```
+未ログインで `/` を開くとトップ画面、`/?demo=1` ではデモのManagerを表示します。ログイン後の `/` は自分のManagerです。`/?top=1` でトップ画面に戻れます。
 
-### ディレクトリ構成
+## 開発と検証
 
-`srcDir` に `'.'` を指定しているため、Nuxt の標準構成はそのままリポジトリ直下に置いています（Nuxtr が生成先ディレクトリを正確に判定するため）。
-
-```
-frontend/
-├── app.vue          # ルートコンポーネント（NuxtPage を描画）
-├── pages/           # ルーティング（/, /board/[id]）
-├── components/      # canvas / panel / ui
-├── composables/     # useCanvasTransform, useImageProcessor
-├── stores/          # Pinia（Options Store）
-├── types/           # 共通タイプ定義
-├── assets/css/      # Tailwind エントリ
-├── server/          # Nitro（API はバックエンド FastAPI 側）
-├── public/          # 静的ファイル
-└── nuxt.config.ts
-```
-
-### 主な共通UIコンポーネント
-
-- `components/ui/PixivPager.vue` — pixivフィードのページ送り（ページ番号・最初へ/前後移動・ページ指定・読み込み中表示）。`/view` の上部/下部と、キャンバスのpixiv取り込みモーダルで共用しています。
-
----
-
-# Nuxt Minimal Starter
-
-Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
-
-## Setup
-
-Make sure to install dependencies:
-
-```bash
-# npm
-npm install
-
-# pnpm
-pnpm install
-
-# yarn
-yarn install
-
-# bun
-bun install
-```
-
-## Development Server
-
-Start the development server on `http://localhost:3000`:
-
-```bash
-# npm
-npm run dev
-
-# pnpm
-pnpm dev
-
-# yarn
-yarn dev
-
-# bun
-bun run dev
-```
-
-## Production
-
-Build the application for production:
-
-```bash
-# npm
-npm run build
-
-# pnpm
-pnpm build
-
-# yarn
-yarn build
-
-# bun
-bun run build
-```
-
-Locally preview production build:
-
-```bash
-# npm
-npm run preview
-
-# pnpm
-pnpm preview
-
-# yarn
-yarn preview
-
-# bun
-bun run preview
-```
-
-Check out the [deployment documentation](https://nuxt.com/docs/getting-started/deployment) for more information.
-
-## 品質チェック
+以下は[利用許諾](../LICENSE.md)のある開発者向けです。CI と同じ Node.js 22 を使用し、リポジトリのルートから実行します。
 
 ```sh
-npm test
-npm run typecheck
-npm run build
+cd frontend
+npm ci
+npm run dev
 ```
 
-`npm test` は保存中の追加編集・保存の順序・通信失敗後の再試行・ボード読み込みの競合・画像とコピー処理・モーダルのフォーカス管理を検証します。ブラウザでの表示確認は別途必要です。ビルド前に同じディレクトリの開発サーバーを停止してください。
+開発画面は <http://localhost:3000/> です。保存やログインの確認には別途 FastAPI が必要です。既定の接続先は `http://localhost:8080/api/v1` です。
+
+| コマンド | 確認する内容 |
+| --- | --- |
+| `npm test` | [Node.js のテスト](tests) |
+| `npm run typecheck` | Vue コンポーネントと TypeScript の型 |
+| `npm run build` | 本番ビルド |
+| `npm run preview` | ビルド後の表示 |
+
+## サブパス配信
+
+[Nuxt設定](nuxt.config.ts)でアプリのパスと接続先を分け、[URL組み立て処理](composables/useBackendUrl.ts)で参照します。CI では次の値を使います。
+
+```dotenv
+NUXT_APP_BASE_URL=/RefLens.io/
+NUXT_PUBLIC_API_BASE=/api/v1
+NUXT_PUBLIC_MEDIA_BASE=/
+```
+
+画像だけが表示されないときは、リクエストURLに `/RefLens.io/` が二重に入っていないか確認してください。APIと画像の設定値にはアプリのベースパスを含めません。
