@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import {
+  ArrowLeft,
   HelpCircle,
   FolderOpen,
   Layers,
   Compass,
-  Sparkles,
+  ScanEye,
   Keyboard,
   Folder,
   Tag,
@@ -49,7 +50,7 @@ const TOC_ITEMS = [
   { id: 'help-manager', label: 'Manager（資料管理）', icon: FolderOpen },
   { id: 'help-canvas', label: 'Canvas（無限キャンバス）', icon: Layers },
   { id: 'help-view', label: 'View（pixiv連携）', icon: Compass },
-  { id: 'help-insight', label: 'AI解析 & パレット', icon: Sparkles },
+  { id: 'help-insight', label: 'インスペクタ & パレット', icon: ScanEye },
   { id: 'help-shortcuts', label: 'ショートカット & マウス操作', icon: Keyboard },
   { id: 'help-organize', label: 'フォルダ・タグ・一括管理', icon: Folder },
   { id: 'help-account', label: 'アカウント・保存', icon: Shield },
@@ -119,7 +120,14 @@ const SHORTCUT_GROUPS = [
   <div class="min-h-screen bg-canvas-bg text-ink flex flex-col antialiased selection:bg-brand selection:text-brand-fg">
     <AppHeader />
 
-    <main id="main-content" tabindex="-1" class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6 focus:outline-none">
+    <main id="main-content" tabindex="-1" class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-8 sm:pb-12 space-y-6 focus:outline-none">
+      <NuxtLink
+        to="/?top=1"
+        class="inline-flex min-h-11 items-center gap-2 rounded-lg border border-canvas-border-strong bg-canvas-panel px-4 text-sm font-bold text-brand transition-colors hover:border-brand hover:bg-brand-soft"
+      >
+        <ArrowLeft :size="16" aria-hidden="true" />
+        トップページへ戻る
+      </NuxtLink>
       <!-- 1. ヘッダーカード（Tunedrop風の明確なアイコン・見出し・説明） -->
       <header class="p-6 sm:p-8 rounded-2xl bg-canvas-panel border border-canvas-border-strong shadow-card flex flex-col sm:flex-row items-start sm:items-center gap-5 sm:gap-6">
         <div class="w-14 h-14 rounded-2xl bg-brand-soft text-brand flex items-center justify-center shrink-0 shadow-sm border border-brand/20">
@@ -349,13 +357,13 @@ const SHORTCUT_GROUPS = [
         <section id="help-insight" class="scroll-mt-20 p-6 sm:p-8 rounded-2xl bg-canvas-panel border border-canvas-border-strong shadow-card space-y-5">
           <div class="flex items-center gap-3 border-b border-canvas-border pb-3">
             <div class="p-2 rounded-xl bg-brand-soft text-brand shrink-0">
-              <Sparkles class="w-5 h-5" />
+              <ScanEye class="w-5 h-5" />
             </div>
             <div>
               <h2 class="text-base sm:text-lg font-bold text-ink flex items-center gap-2">
-                4. AI解析 & カラーパレット（Insight）
+                4. 資料インスペクタ &amp; カラーパレット
               </h2>
-              <p class="text-xs text-ink-muted">資料のポーズ、骨格、ライティング、色彩設計をAIが自動解析して創作のヒントを提示します。</p>
+              <p class="text-xs text-ink-muted">資料のポーズ、骨格、ライティング、色彩設計を自動抽出して創作のヒントを提示します。</p>
             </div>
           </div>
 
@@ -581,7 +589,7 @@ const SHORTCUT_GROUPS = [
           <span class="text-ink-subtle">Raindrop × pixiv × PureRef</span>
         </div>
         <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <NuxtLink to="/help" class="text-brand font-bold hover:underline">使い方・ヘルプ</NuxtLink>
+          <NuxtLink to="/?top=1" class="text-brand font-bold hover:underline">トップページへ戻る</NuxtLink>
           <NuxtLink to="/about" class="hover:text-brand">このサイトについて</NuxtLink>
           <NuxtLink to="/privacy" class="hover:text-brand">プライバシー</NuxtLink>
           <NuxtLink to="/terms" class="hover:text-brand">利用上の注意</NuxtLink>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { FolderOpen, Compass, Layers, HelpCircle, Info } from 'lucide-vue-next'
-import { useBoardStore } from '~/stores/boardStore'
+import { HelpCircle, Info } from 'lucide-vue-next'
+import { useWorkspaceNav } from '~/composables/useWorkspaceNav'
 import { useMobileNav } from '~/composables/useMobileNav'
 
 withDefaults(defineProps<{
@@ -15,31 +14,8 @@ const emit = defineEmits<{
 }>()
 
 const route = useRoute()
-const boardStore = useBoardStore()
+const { currentSection, navItems } = useWorkspaceNav()
 const mobileNav = useMobileNav()
-
-const NAV_ITEMS = [
-  { key: 'manager', label: 'Manager', to: '/', icon: FolderOpen },
-  { key: 'view', label: 'View (pixiv)', to: '/view', icon: Compass },
-  { key: 'canvas', label: 'Canvas', to: '/canvas', icon: Layers },
-] as const
-
-const currentSection = computed<'manager' | 'view' | 'canvas' | null>(() => {
-  const path = route.path
-  if (path === '/') return 'manager'
-  if (path.startsWith('/view')) return 'view'
-  if (path.startsWith('/board') || path.startsWith('/canvas')) return 'canvas'
-  return null
-})
-
-const navItems = computed(() =>
-  NAV_ITEMS.map(item => ({
-    ...item,
-    to: item.key === 'canvas' && boardStore.currentBoard
-      ? `/board/${boardStore.currentBoard.id}`
-      : item.to,
-  }))
-)
 
 function handleSelect() {
   mobileNav.close()

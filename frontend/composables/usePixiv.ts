@@ -74,6 +74,7 @@ export function usePixiv() {
   const currentQuery = ref('')
   const currentPage = ref(1)
   const hasNext = ref(false)
+  const isDemoFeed = ref(false)
   const notice = ref<string | null>(null)
   const feedError = ref<string | null>(null)
   const pageCursors = new Map<number, string>()
@@ -150,6 +151,7 @@ export function usePixiv() {
         : item)
       hasNext.value = res.has_next
       currentPage.value = res.page
+      isDemoFeed.value = res.mode === 'demo'
       notice.value = res.notice || null
       if (res.next_cursor) pageCursors.set(res.page + 1, res.next_cursor)
     } catch (e: any) {
@@ -342,6 +344,7 @@ export function usePixiv() {
     currentQuery,
     currentPage,
     hasNext,
+    isDemoFeed,
     notice,
     feedError,
     sort,

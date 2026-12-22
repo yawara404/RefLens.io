@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """RefLens.io の favicon.svg / favicon-card.png (512x512) / favicon.ico を生成するスクリプト。
 
-Tunedropの方式を踏襲:
-1. favicon.svg: ブラウザタブ用の軽量ベクター (Lucide Compass と同一意匠のインディゴ背景)
-2. favicon-card.png: 512x512 のラスタPNG (Apple Touch Icon / SNS OGP / Google 検索用)
-3. favicon.ico: レガシーブラウザ向けマルチサイズアイコン (16x16, 32x32, 48x48)
+初代コンパスマーク（外周リング＋コンパス針＋ピボット）をフラット単色（#4338ca）で復刻し、
+全体に「ちょっと角がある」印象を与えたミニマルマーク。
+  - タイル角は小さめの角丸（rx=8）
+  - 針はストロークなしの鋭いカイト形（尖ったティップ）
+  - 中心ピボットはダイヤ（回転させた正方形）
 """
-import math
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -18,127 +18,85 @@ SVG_PATH = PUBLIC_DIR / 'favicon.svg'
 PNG_PATH = PUBLIC_DIR / 'favicon-card.png'
 ICO_PATH = PUBLIC_DIR / 'favicon.ico'
 
-# 1. favicon.svg を生成
+INDIGO = (67, 56, 202, 255)        # #4338ca
+WHITE = (255, 255, 255, 255)       # #ffffff
+NEEDLE_SOUTH = (255, 255, 255, 77)  # 白 30%（針の南側半分）
+CARD_BG = (15, 17, 22, 255)        # #0f1116
+
+# --- ジオメトリ（64ユニット座標系） ---
+TILE_RX = 8.0             # タイル角丸半径（ちょっと角がある）
+RING_R_OUT = 20.0         # コンパス外周リングの外縁
+RING_R_IN = 17.0          # コンパス外周リングの内縁
+NEEDLE_NE = (42.0, 22.0)  # 針の北ティップ
+NEEDLE_SW = (22.0, 42.0)  # 針の南ティップ
+NEEDLE_SE = (36.0, 36.0)  # 針の南東ウェスト
+NEEDLE_NW = (28.0, 28.0)  # 針の北西ウェスト
+CENTER = (32.0, 32.0)
+PIVOT = [(32.0, 29.7), (34.3, 32.0), (32.0, 34.3), (29.7, 32.0)]  # ダイヤピボット
+
 svg_content = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4f46e5"/>
-      <stop offset="100%" stop-color="#3730a3"/>
-    </linearGradient>
-  </defs>
-  <!-- 背景角丸 -->
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)"/>
-  
-  <!-- コンパス外周リング -->
-  <circle cx="32" cy="32" r="19" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  
-  <!-- コンパス針（Lucide Compass準拠） -->
-  <polygon points="41.33,22.67 36.66,36.66 22.67,41.33 27.34,27.34" fill="#ffffff" fill-opacity="0.25" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-  
-  <!-- 北針ハイライト（塗り） -->
-  <polygon points="41.33,22.67 36.66,36.66 32,32 27.34,27.34" fill="#ffffff"/>
-  
-  <!-- センターピボット -->
-  <circle cx="32" cy="32" r="2.2" fill="#ffffff"/>
+  <rect x="2" y="2" width="60" height="60" rx="8" fill="#4338ca"/>
+  <circle cx="32" cy="32" r="18.5" stroke="#ffffff" stroke-width="3"/>
+  <polygon points="22,42 36,36 32,32 28,28" fill="#ffffff" fill-opacity="0.3"/>
+  <polygon points="42,22 36,36 32,32 28,28" fill="#ffffff"/>
+  <polygon points="32,29.7 34.3,32 32,34.3 29.7,32" fill="#ffffff"/>
 </svg>
 """
 SVG_PATH.write_text(svg_content.strip() + '\n', encoding='utf-8')
 print(f'生成: {SVG_PATH}')
 
-# 2. favicon-card.png (512x512) を高精細レンダリング (超解像 4x SSAA)
-TARGET_SIZE = 512
-SSAA = 4
-SIZE = TARGET_SIZE * SSAA  # 2048x2048
 
-# 透過背景ではなく、SNSで正しく表示されるよう濃い背景またはブランドカラーのカード
-# Tunedrop同様、アイコン意匠を中央に大きく配置した正方形カード
-img = Image.new('RGBA', (SIZE, SIZE), (15, 17, 22, 255)) # #0f1116
-draw = ImageDraw.Draw(img)
+def render_mark(size: int, *, inset_units: float = 2.0, bg_fill=None) -> Image.Image:
+    """8x SSAA でフラットなコンパスマークをラスタライズする。"""
+    ssaa = 8
+    canvas = size * ssaa
+    bg = bg_fill if bg_fill is not None else (0, 0, 0, 0)
+    im = Image.new('RGBA', (canvas, canvas), bg)
+    draw = ImageDraw.Draw(im)
 
-# メインアイコンの角丸四角
-PADDING = int(32 * SSAA)
-RECT = [PADDING, PADDING, SIZE - PADDING, SIZE - PADDING]
-RADIUS = int(108 * SSAA)
+    # 64ユニット座標系を canvas へマッピング
+    span = canvas - 2 * (inset_units / 64.0) * canvas
+    scale = span / 60.0
+    origin = (canvas - 60.0 * scale) / 2.0
 
-# グラデーション塗り（#4f46e5 -> #3730a3）
-c1 = (79, 70, 229)
-c2 = (55, 48, 163)
-for y in range(PADDING, SIZE - PADDING):
-    ratio = (y - PADDING) / (SIZE - 2 * PADDING)
-    r = int(c1[0] + (c2[0] - c1[0]) * ratio)
-    g = int(c1[1] + (c2[1] - c1[1]) * ratio)
-    b = int(c1[2] + (c2[2] - c1[2]) * ratio)
-    # 角丸マスク用ではなく行単位で引く
-# 綺麗に描くためマスクを使って角丸矩形をグラデーション合成
-mask = Image.new('L', (SIZE, SIZE), 0)
-mask_draw = ImageDraw.Draw(mask)
-mask_draw.rounded_rectangle(RECT, radius=RADIUS, fill=255)
+    def pt(x: float, y: float) -> tuple[float, float]:
+        return (origin + (x - 2.0) * scale, origin + (y - 2.0) * scale)
 
-grad = Image.new('RGB', (SIZE, SIZE), c1)
-grad_draw = ImageDraw.Draw(grad)
-for y in range(SIZE):
-    ratio = y / SIZE
-    r = int(c1[0] + (c2[0] - c1[0]) * ratio)
-    g = int(c1[1] + (c2[1] - c1[1]) * ratio)
-    b = int(c1[2] + (c2[2] - c1[2]) * ratio)
-    grad_draw.line([(0, y), (SIZE, y)], fill=(r, g, b))
+    # ちょっと角があるタイル
+    x0, y0 = pt(2.0, 2.0)
+    x1, y1 = pt(62.0, 62.0)
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=TILE_RX * scale, fill=INDIGO)
 
-# カード背景にグラデーション角丸を貼り付け
-img.paste(grad, (0, 0), mask)
-draw = ImageDraw.Draw(img)
+    # コンパス外周リング（2円の差分でクリスプに描く）
+    cx, cy = pt(*CENTER)
+    ro = RING_R_OUT * scale
+    ri = RING_R_IN * scale
+    draw.ellipse([cx - ro, cy - ro, cx + ro, cy + ro], fill=WHITE)
+    draw.ellipse([cx - ri, cy - ri, cx + ri, cy + ri], fill=INDIGO)
 
-# コンパスの描画
-CX, CY = SIZE // 2, SIZE // 2
-RING_RADIUS = int(152 * SSAA)
-RING_WIDTH = int(24 * SSAA)
+    # 針の南側半分（白30%）は別レイヤーへ描いてアルファ合成する
+    south = Image.new('RGBA', (canvas, canvas), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(south)
+    sd.polygon([pt(*NEEDLE_SW), pt(*NEEDLE_SE), pt(*CENTER), pt(*NEEDLE_NW)], fill=NEEDLE_SOUTH)
+    im = Image.alpha_composite(im, south)
+    draw = ImageDraw.Draw(im)
 
-# 外周リング
-draw.ellipse(
-    [CX - RING_RADIUS, CY - RING_RADIUS, CX + RING_RADIUS, CY + RING_RADIUS],
-    outline=(255, 255, 255, 255),
-    width=RING_WIDTH,
-)
+    # 針の北側半分（ベタ白の鋭いカイト）
+    draw.polygon([pt(*NEEDLE_NE), pt(*NEEDLE_SE), pt(*CENTER), pt(*NEEDLE_NW)], fill=WHITE)
+    # ダイヤピボット
+    draw.polygon([pt(*p) for p in PIVOT], fill=WHITE)
 
-# 針の座標計算
-# Tip 1 (NE), Tip 2 (SW), Corner 1 (SE), Corner 2 (NW)
-TIP_LEN = int(196 * SSAA)
-CORNER_LEN = int(68 * SSAA)
+    return im.resize((size, size), Image.Resampling.LANCZOS)
 
-def pt(length, angle_deg):
-    rad = math.radians(angle_deg)
-    return (CX + length * math.cos(rad), CY - length * math.sin(rad))
 
-P_NE = pt(TIP_LEN, 45)
-P_SW = pt(TIP_LEN, 225)
-P_SE = pt(CORNER_LEN, -45)
-P_NW = pt(CORNER_LEN, 135)
-P_CTR = (CX, CY)
+# favicon-card.png (512x512)
+card_img = render_mark(512, inset_units=4.0, bg_fill=CARD_BG)
+card_img.save(PNG_PATH, format='PNG', optimize=True)
+print(f'生成: {PNG_PATH}')
 
-# 針全体（半透明ホワイト）
-needle_layer = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 0))
-needle_draw = ImageDraw.Draw(needle_layer)
-needle_draw.polygon([P_NE, P_SE, P_SW, P_NW], fill=(255, 255, 255, 80))
-img.alpha_composite(needle_layer)
-draw = ImageDraw.Draw(img)
-
-# 針の枠線
-NEEDLE_LINE = int(18 * SSAA)
-draw.polygon([P_NE, P_SE, P_SW, P_NW], outline=(255, 255, 255, 255), width=NEEDLE_LINE)
-
-# 北針（NE側）を白で塗りつぶし
-draw.polygon([P_NE, P_SE, P_CTR, P_NW], fill=(255, 255, 255, 255))
-
-# センターピボット
-PIVOT_R = int(20 * SSAA)
-draw.ellipse([CX - PIVOT_R, CY - PIVOT_R, CX + PIVOT_R, CY + PIVOT_R], fill=(255, 255, 255, 255))
-
-# 512x512 へ高品質リサイズ
-final_img = img.resize((TARGET_SIZE, TARGET_SIZE), Image.Resampling.LANCZOS)
-final_img.convert('RGB').save(PNG_PATH, format='PNG', optimize=True)
-print(f'生成: {PNG_PATH} ({TARGET_SIZE}x{TARGET_SIZE}, {PNG_PATH.stat().st_size // 1024}KB)')
-
-# 3. favicon.ico を生成 (16, 32, 48)
-ico_sizes = [(16, 16), (32, 32), (48, 48)]
-final_img.save(ICO_PATH, format='ICO', sizes=ico_sizes)
+# favicon.ico (16x16, 32x32, 48x48)
+ico_48 = render_mark(48, inset_units=2.0)
+ico_32 = render_mark(32, inset_units=2.0)
+ico_16 = render_mark(16, inset_units=2.0)
+ico_48.save(ICO_PATH, format='ICO', sizes=[(16, 16), (32, 32), (48, 48)], append_images=[ico_32, ico_16])
 print(f'生成: {ICO_PATH}')
-

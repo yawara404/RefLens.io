@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { Search, X, Sparkles, Loader2, Tag } from 'lucide-vue-next'
+import { Search, X, Hash, Loader2, Tag } from 'lucide-vue-next'
 import { useBoardStore } from '~/stores/boardStore'
 import { useSearchSuggest } from '~/composables/useSearchSuggest'
 
@@ -147,16 +147,16 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- AI予測・関連キーワード -->
+        <!-- 関連キーワード -->
         <div v-if="suggestions.length" class="p-2.5 space-y-1.5">
           <div class="flex items-center justify-between">
             <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
-              <Sparkles class="w-3 h-3 text-brand" />
-              <span>AI予測・関連キーワード</span>
+              <Hash class="w-3 h-3 text-brand" />
+              <span>関連キーワード</span>
             </p>
             <span v-if="isPredicting" class="text-[10px] text-brand flex items-center gap-1">
               <Loader2 class="w-2.5 h-2.5 animate-spin" />
-              <span>推論中</span>
+              <span>検索中</span>
             </span>
           </div>
           <div class="flex flex-wrap gap-1.5">
@@ -195,7 +195,7 @@ onUnmounted(() => {
           </div>
         </div>
         <div v-else class="p-3 text-center text-xs text-ink-muted">
-          キャンバス上にAI解析済みタグ付きの資料がありません
+          キャンバス上にタグ付きの資料がありません
         </div>
       </template>
     </div>

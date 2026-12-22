@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, nextTick, computed } from 'vue'
-import { ExternalLink, FolderInput, Layers, MoreHorizontal, Trash2, X, Check, ArrowLeft, Plus, Tag, Sparkles } from 'lucide-vue-next'
+import { ExternalLink, FolderInput, Layers, MoreHorizontal, Trash2, X, Check, ArrowLeft, Plus, Tag, Tags } from 'lucide-vue-next'
 import type { BookmarkItem, FolderItem } from '~/types'
 import { useBoardStore } from '~/stores/boardStore'
 import { formatFolderLabel } from '~/utils/folders'
@@ -323,8 +323,8 @@ async function triggerAi() {
                 :disabled="isAnalyzing"
                 @click="triggerAi"
               >
-                <Sparkles class="w-3 h-3" />
-                <span>{{ isAnalyzing ? 'AI解析中...' : 'AIタグを自動生成' }}</span>
+                <Tags class="w-3 h-3" />
+                <span>{{ isAnalyzing ? '抽出中...' : 'タグを自動抽出' }}</span>
               </button>
               <button
                 type="button"

@@ -19,10 +19,10 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  GripVertical,
-  Lock,
   FolderOpen,
-  Sparkles,
+  ScanEye,
+  Tags,
+  Hash,
   Palette,
   RotateCcw,
   X,
@@ -39,7 +39,6 @@ import BookmarkActionsMenu from '~/components/ui/BookmarkActionsMenu.vue'
 import FolderActionsMenu from '~/components/ui/FolderActionsMenu.vue'
 import FolderSelectDropdown from '~/components/ui/FolderSelectDropdown.vue'
 import LandingHero from '~/components/landing/LandingHero.vue'
-import WelcomeSidebarCard from '~/components/landing/WelcomeSidebarCard.vue'
 import type { BookmarkItem, FolderItem } from '~/types'
 import { useSearchSuggest } from '~/composables/useSearchSuggest'
 import { useBoardStore } from '~/stores/boardStore'
@@ -81,7 +80,7 @@ useHead({
       operatingSystem: 'Web',
       inLanguage: 'ja',
       isAccessibleForFree: true,
-      image: publicSiteUrl('card-v2.png'),
+      image: publicSiteUrl('card-v3.png'),
       offers: {
         '@type': 'Offer',
         price: '0',
@@ -99,46 +98,41 @@ const { copyToClipboard, extractImagesFromDataTransfer } = useImageProcessor()
 const { isOpen: isMobileSidebarOpen } = useMobileNav()
 const route = useRoute()
 
-/** 未ログイン時の表示モード管理（false: 初期ビュー・LP, true: デモ体験モード） */
-const isDemoMode = ref(false)
-// 保存済みログイン情報はクライアントで復元されるため、初回描画はSSRと揃える。
+// ログイン状態とデモ表示はマウント後に反映して、SSRの初回描画と揃える。
 const isMounted = ref(false)
 const isAuthenticated = computed(() => isMounted.value && auth.isAuthenticated)
+const isDemoMode = computed(() => isMounted.value && (route.query.demo === '1' || route.query.demo === 'true'))
+const showLandingHero = computed(() => route.query.top === '1' || (!isAuthenticated.value && !isDemoMode.value))
 
 onMounted(() => {
   isMounted.value = true
-  if (route.query.demo === '1' || route.query.demo === 'true') {
-    isDemoMode.value = true
+})
+
+async function openManager() {
+  isMobileSidebarOpen.value = false
+  if (showLandingHero.value) {
+    await navigateTo({ path: '/', query: { ...route.query, top: undefined, demo: isAuthenticated.value ? undefined : '1' } })
   }
-})
+  cardViewRef.value?.scrollTo({ top: 0 })
+}
 
-/** 初期ビューを表示するか（未ログインかつデモ体験モードに入っていない時） */
-const showLandingHero = computed(() => {
-  // ログイン済みなら初期ビューは出さず通常画面へ
-  if (isAuthenticated.value) return false
-  // デモモードに入っていれば通常画面（デモ表示）へ
-  if (isDemoMode.value) return false
-  // 未ログイン時は初期ビュー（LP/ヒーロー）を表示
-  return true
-})
-
-async function enterDemoMode() {
+async function openLibrary() {
   selectedFolder.value = null
   await switchSection('library')
   await nextTick()
-  cardViewRef.value?.scrollTo({ top: 0 })
-  document.getElementById('manager-demo-title')?.focus({ preventScroll: true })
+  const target = isAuthenticated.value ? cardViewRef.value : document.getElementById('manager-demo-title')
+  target?.focus({ preventScroll: true })
 }
 
 async function exitDemoMode() {
   isMobileSidebarOpen.value = false
-  isDemoMode.value = false
+  await navigateTo({ path: '/', query: { ...route.query, demo: undefined } }, { replace: true })
   await nextTick()
   cardViewRef.value?.scrollTo({ top: 0 })
   document.getElementById('landing-demo-button')?.focus({ preventScroll: true })
 }
 
-function triggerAuthDialog(mode?: 'login' | 'register') {
+function triggerAuthDialog() {
   window.dispatchEvent(new Event('reflens:auth-switch'))
 }
 
@@ -181,14 +175,14 @@ const {
 const isSemanticExpansionEnabled = ref(true)
 
 const SUGGEST_RECOMMENDED_KEYWORDS = [
-  { label: '女の子', icon: '✨', hint: 'Ollama AI 被写体自動認識' },
-  { label: '水着', icon: '👙', hint: '水着・ビキニ' },
-  { label: '漫画', icon: '📖', hint: 'マンガ・コマ割り' },
-  { label: 'サイバーパンク', icon: '⚡', hint: 'ネオン・近未来' },
-  { label: '風景', icon: '🌄', hint: '背景・空・自然' },
-  { label: '猫', icon: '🐾', hint: '動物・ねこ' },
-  { label: '設定画', icon: '📐', hint: '三面図・キャラクターシート' },
-  { label: '初音ミク', icon: '👑', hint: 'ボーカロイド' },
+  { label: '女の子', code: '01', hint: '人物・キャラクター' },
+  { label: '水着', code: '02', hint: '衣装・サマー' },
+  { label: '漫画', code: '03', hint: 'コマ割り・モノクロ' },
+  { label: 'サイバーパンク', code: '04', hint: 'ネオン・SF構図' },
+  { label: '風景', code: '05', hint: '背景・空・環境光' },
+  { label: '猫', code: '06', hint: '動物・モチーフ' },
+  { label: '設定画', code: '07', hint: '三面図・デザイン画' },
+  { label: '初音ミク', code: '08', hint: 'キャラクター作品' },
 ]
 
 function selectSuggestItem(val: string) {
@@ -563,13 +557,11 @@ function isCustomFolder(folder: FolderItem) {
 
 /** サイドナビの 3 セクション切り替え */
 async function switchSection(section: ManagerSection) {
-  isDemoMode.value = true
   activeSection.value = section
-  isMobileSidebarOpen.value = false
   if (section === 'library') {
     selectedSource.value = 'all'
   }
-  cardViewRef.value?.scrollTo({ top: 0 })
+  await openManager()
   if (section === 'search') {
     await nextTick()
     smartSearchInputRef.value?.focus()
@@ -578,12 +570,10 @@ async function switchSection(section: ManagerSection) {
 
 /** フォルダを選択してライブラリ（ブックマーク一覧）を開く */
 function selectFolder(folder: FolderItem) {
-  isDemoMode.value = true
   selectedFolder.value = folder.name === 'All References' ? null : folder.name
   selectedSource.value = 'all'
   activeSection.value = 'library'
-  isMobileSidebarOpen.value = false
-  cardViewRef.value?.scrollTo({ top: 0 })
+  openManager()
 }
 
 function resetFilters() {
@@ -1087,6 +1077,18 @@ watch(activeSection, (section) => {
   if (section !== 'library') clearSelection()
 })
 
+const refreshingLibrary = ref(false)
+
+async function refreshLibrary() {
+  if (refreshingLibrary.value) return
+  refreshingLibrary.value = true
+  try {
+    await Promise.all([boardStore.fetchBookmarks(), boardStore.fetchFolders()])
+  } finally {
+    refreshingLibrary.value = false
+  }
+}
+
 function onDocumentClickForSuggest(e: MouseEvent) {
   if (searchContainerRef.value && !searchContainerRef.value.contains(e.target as Node)) {
     isSuggestOpen.value = false
@@ -1106,14 +1108,12 @@ function onGlobalKeyDown(e: KeyboardEvent) {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   document.addEventListener('click', onDocumentClickForSuggest)
   document.addEventListener('keydown', onGlobalKeyDown)
   restoreFolderOrder()
   restoreFolderSortOrder()
-  await Promise.all([boardStore.fetchBookmarks(), boardStore.fetchFolders()])
-  // サイドバーの「キャンバスを開く」リンク用に最初のボードをロードしておく
-  await boardStore.loadFirstBoard()
+  void refreshLibrary()
 })
 
 onBeforeUnmount(() => {
@@ -1124,90 +1124,68 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="h-app-screen overflow-hidden bg-canvas-bg text-ink flex flex-col antialiased">
-    <AppHeader class="shrink-0" />
+    <AppHeader />
 
-    <div class="flex-1 min-h-0 flex max-w-[1680px] w-full mx-auto overflow-hidden">
+    <div class="flex-1 min-h-0 flex w-full mx-auto overflow-hidden" :class="{ 'max-w-[1680px]': !showLandingHero }">
       <!-- サイドナビゲーションバー: ホーム / 検索 / ライブラリ の 3 構成 + フォルダ一覧 -->
       <aside
+        v-if="!showLandingHero || isMobileSidebarOpen"
         id="manager-sidebar"
         aria-label="Manager ナビゲーション"
-        class="shrink-0 flex-col gap-3"
-        :class="isMobileSidebarOpen
+        class="studio-sidebar shrink-0 flex-col gap-3"
+        :class="[showLandingHero && 'md:!hidden', isMobileSidebarOpen
           ? 'fixed inset-x-0 top-14 bottom-0 z-40 flex w-full h-[calc(100dvh-3.5rem)] overflow-y-auto overscroll-contain bg-canvas-panel border-t border-canvas-border shadow-pop p-4 pb-safe-drawer md:static md:w-64 md:h-full md:border-t-0 md:border-r md:border-canvas-border md:bg-canvas-panel md:shadow-none md:p-3 md:overflow-hidden'
-          : 'hidden md:flex md:w-64 md:h-full md:border-r md:border-canvas-border md:bg-canvas-panel md:p-3 md:overflow-hidden'"
+          : 'hidden md:flex md:w-64 md:h-full md:border-r md:border-canvas-border md:bg-canvas-panel md:p-3 md:overflow-hidden']"
       >
-        <div class="shrink-0 space-y-3">
-          <!-- 未ログイン時のウェルカムカード (floppy.io風) -->
-          <WelcomeSidebarCard
-            v-if="!isAuthenticated && !showLandingHero"
-            @open-auth="triggerAuthDialog"
-          />
-
+        <div class="shrink-0 space-y-2.5">
           <!-- モバイル時: ページ間ナビゲーション + サイト情報モーダル起動 -->
           <div class="md:hidden pb-3 border-b border-canvas-border">
             <MobileNavLinks :show-site-links="true" />
           </div>
 
           <!-- 3 構成メインメニュー: ホーム / 検索 / ライブラリ -->
-          <nav class="space-y-1" aria-label="Manager メインメニュー">
+          <nav class="workspace-menu space-y-0.5" aria-label="Manager メインメニュー">
+            <p class="workspace-label">Manager</p>
             <button
               type="button"
-              class="w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-xs transition-colors"
-              :class="activeSection === 'home'
-                ? 'bg-brand text-brand-fg font-bold shadow-sm'
-                : 'text-ink hover:bg-canvas-hover font-semibold'"
+              class="sidebar-nav-item"
+              :class="{ 'is-active': activeSection === 'home' }"
               :aria-current="activeSection === 'home' ? 'page' : undefined"
               @click="switchSection('home')"
             >
               <span class="flex items-center gap-2.5 min-w-0">
-                <Home class="w-4 h-4 shrink-0" :class="activeSection === 'home' ? 'text-brand-fg' : 'text-ink-muted'" />
+                <Home class="w-4 h-4 shrink-0" :class="activeSection === 'home' ? 'text-brand' : 'text-ink-subtle'" />
                 <span class="truncate">ホーム</span>
-              </span>
-              <span
-                class="text-[10px] font-mono px-1.5 py-0.5 rounded-md shrink-0"
-                :class="activeSection === 'home' ? 'bg-black/15 text-brand-fg' : 'text-ink-muted bg-canvas-bg'"
-              >
-                フォルダ
               </span>
             </button>
 
             <button
               type="button"
-              class="w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-xs transition-colors"
-              :class="activeSection === 'search'
-                ? 'bg-brand text-brand-fg font-bold shadow-sm'
-                : 'text-ink hover:bg-canvas-hover font-semibold'"
+              class="sidebar-nav-item"
+              :class="{ 'is-active': activeSection === 'search' }"
               :aria-current="activeSection === 'search' ? 'page' : undefined"
               @click="switchSection('search')"
             >
               <span class="flex items-center gap-2.5 min-w-0">
-                <Search class="w-4 h-4 shrink-0" :class="activeSection === 'search' ? 'text-brand-fg' : 'text-ink-muted'" />
+                <Search class="w-4 h-4 shrink-0" :class="activeSection === 'search' ? 'text-brand' : 'text-ink-subtle'" />
                 <span class="truncate">検索</span>
-              </span>
-              <span
-                class="text-[10px] font-mono px-1.5 py-0.5 rounded-md shrink-0"
-                :class="activeSection === 'search' ? 'bg-black/15 text-brand-fg' : 'text-ink-muted bg-canvas-bg'"
-              >
-                スマート検索
               </span>
             </button>
 
             <button
               type="button"
-              class="w-full flex items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-xs transition-colors"
-              :class="activeSection === 'library' && selectedFolder === null
-                ? 'bg-brand text-brand-fg font-bold shadow-sm'
-                : 'text-ink hover:bg-canvas-hover font-semibold'"
+              class="sidebar-nav-item"
+              :class="{ 'is-active': activeSection === 'library' && selectedFolder === null }"
               :aria-current="activeSection === 'library' && selectedFolder === null ? 'page' : undefined"
               @click="selectedFolder = null; switchSection('library')"
             >
               <span class="flex items-center gap-2.5 min-w-0">
-                <Bookmark class="w-4 h-4 shrink-0" :class="activeSection === 'library' && selectedFolder === null ? 'text-brand-fg' : 'text-ink-muted'" />
+                <Bookmark class="w-4 h-4 shrink-0" :class="activeSection === 'library' && selectedFolder === null ? 'text-brand' : 'text-ink-subtle'" />
                 <span class="truncate">ライブラリ</span>
               </span>
               <span
-                class="text-[10px] font-mono px-1.5 py-0.5 rounded-md shrink-0"
-                :class="activeSection === 'library' && selectedFolder === null ? 'bg-black/15 text-brand-fg' : 'text-ink-muted bg-canvas-bg'"
+                class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md shrink-0"
+                :class="activeSection === 'library' && selectedFolder === null ? 'bg-brand/10 text-brand font-bold' : 'text-ink-subtle bg-canvas-bg'"
               >
                 {{ boardStore.bookmarks.length }}
               </span>
@@ -1217,16 +1195,15 @@ onBeforeUnmount(() => {
 
         <!-- ブックマークフォルダ一覧（クリックでそのフォルダのライブラリを開く） -->
         <div class="md:flex-1 md:min-h-0 flex flex-col pt-3 border-t border-canvas-border gap-2">
-          <div class="shrink-0 flex items-center justify-between px-1">
-            <span class="text-[11px] font-bold text-ink-muted flex items-center gap-1.5">
-              <FolderOpen class="w-3.5 h-3.5" />
-              <span>フォルダ</span>
-              <span class="text-[10px] font-mono">({{ visibleFolders.length }})</span>
+          <div class="shrink-0 flex items-center justify-between px-1.5">
+            <span class="text-[11px] font-mono font-semibold uppercase tracking-[0.08em] text-ink-subtle flex items-center gap-1.5">
+              <span>Folders</span>
+              <span class="tabular-nums text-[10px] px-1.5 py-0.5 rounded bg-canvas-bg text-ink-muted">{{ visibleFolders.length }}</span>
             </span>
             <button
               type="button"
-              class="px-2 py-1 rounded-lg text-[11px] font-bold text-brand hover:bg-brand-soft transition-colors flex items-center gap-1"
-              @click="showNewFolder = !showNewFolder"
+              class="px-2 py-1 rounded-md text-[11px] font-bold text-brand hover:bg-brand-soft transition-colors flex items-center gap-1"
+              @click="requireAuth('フォルダの新規作成') && (showNewFolder = !showNewFolder)"
             >
               <Plus class="w-3.5 h-3.5" />
               <span>新規</span>
@@ -1236,17 +1213,17 @@ onBeforeUnmount(() => {
           <!-- フォルダ並び替えドロップダウン -->
           <div class="shrink-0 px-1">
             <div class="relative flex items-center">
-              <ArrowUpDown class="absolute left-2.5 w-3 h-3 text-ink-muted pointer-events-none" />
+              <ArrowUpDown class="absolute left-2.5 w-3 h-3 text-ink-subtle pointer-events-none" />
               <select
                 v-model="folderSortOrder"
-                class="w-full appearance-none bg-canvas-bg hover:bg-canvas-hover border border-canvas-border-strong rounded-xl pl-7 pr-6 py-1.5 text-[11px] font-medium text-ink focus:outline-none focus:border-brand cursor-pointer transition-colors shadow-2xs"
+                class="w-full appearance-none bg-canvas-bg hover:bg-canvas-hover border border-canvas-border rounded-lg pl-7 pr-6 py-1.5 text-[11px] font-medium text-ink-muted hover:text-ink focus:outline-none focus:border-brand cursor-pointer transition-colors"
                 aria-label="フォルダの並び順"
               >
                 <option v-for="opt in FOLDER_SORT_OPTIONS" :key="opt.id" :value="opt.id">
                   {{ opt.label }}
                 </option>
               </select>
-              <ChevronDown class="absolute right-2 w-3 h-3 text-ink-muted pointer-events-none" />
+              <ChevronDown class="absolute right-2 w-3 h-3 text-ink-subtle pointer-events-none" />
             </div>
           </div>
 
@@ -1284,7 +1261,7 @@ onBeforeUnmount(() => {
                   v-for="c in FOLDER_COLORS"
                   :key="c.hex"
                   type="button"
-                  class="w-4 h-4 rounded-full border transition-transform hover:scale-110"
+                  class="w-4 h-4 rounded-[4px] border transition-transform hover:scale-110"
                   :class="newFolderColor.toLowerCase() === c.hex.toLowerCase()
                     ? 'border-ink ring-2 ring-brand/40 scale-110'
                     : 'border-canvas-border'"
@@ -1313,23 +1290,23 @@ onBeforeUnmount(() => {
           </form>
 
           <!-- フォルダ一覧スクロール枠 -->
-          <div class="md:flex-1 md:min-h-0 md:overflow-y-auto space-y-1 pr-0.5">
+          <div class="md:flex-1 md:min-h-0 md:overflow-y-auto space-y-0.5 pr-0.5">
             <div
               v-for="folder in visibleFolders"
               :key="folder.name"
-              class="group flex items-center gap-2 rounded-xl pl-1.5 pr-1.5 py-2 md:py-1.5 transition-colors"
+              class="sidebar-folder-item group"
               :class="[
                 activeSection === 'library' && ((folder.name === 'All References' && selectedFolder === null) || selectedFolder === folder.name)
-                  ? 'bg-brand-soft ring-1 ring-inset ring-brand/25'
-                  : 'hover:bg-canvas-hover',
-                dragOverFolder === folder.name || dragOverFolderTarget === folder.name ? 'ring-2 ring-brand border-brand bg-brand-soft' : '',
+                  ? 'is-active'
+                  : '',
+                dragOverFolder === folder.name || dragOverFolderTarget === folder.name ? 'ring-2 ring-brand bg-brand-soft' : '',
                 draggingFolder === folder.name ? 'opacity-50' : '',
                 isCustomFolder(folder) ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
               ]"
               role="button"
               tabindex="0"
               :draggable="isCustomFolder(folder)"
-              :title="isCustomFolder(folder) ? (folderSortOrder === 'custom' ? `${folder.name}（ドラッグまたは Alt+↑↓ で並び替え）` : `${folder.name}（ドラッグでカスタム順へ並び替え）`) : folder.name"
+              :title="isCustomFolder(folder) ? (folderSortOrder === 'custom' ? `${folder.name}（ドラッグまたは Alt+↑↓ で並び替え）` : `${folder.name}（ドラッグでカスタム順へ並び替え）`) : formatFolderLabel(folder.name)"
               @click="selectFolder(folder)"
               @keydown.enter.prevent="selectFolder(folder)"
               @keydown.space.prevent="selectFolder(folder)"
@@ -1341,31 +1318,31 @@ onBeforeUnmount(() => {
               @drop.prevent="onFolderBookmarkDrop(folder, $event)"
               @dragend="resetFolderDrag"
             >
-              <span class="w-4 shrink-0 flex items-center justify-center text-ink-muted">
-                <GripVertical
-                  v-if="isCustomFolder(folder)"
-                  class="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 transition-opacity"
-                />
-                <Lock v-else class="w-3 h-3 opacity-60" />
-              </span>
-
+              <Layers
+                v-if="!isCustomFolder(folder)"
+                class="w-3.5 h-3.5 shrink-0"
+                :class="activeSection === 'library' && selectedFolder === null ? 'text-brand' : 'text-ink-subtle group-hover:text-ink'"
+              />
               <span
-                class="w-2.5 h-2.5 rounded-full shrink-0"
+                v-else
+                class="w-2.5 h-2.5 rounded-[3px] shrink-0 ring-1 ring-inset ring-black/10 dark:ring-white/15"
                 :style="{ backgroundColor: folder.color || '#6366f1' }"
               />
 
               <span
-                class="flex-1 truncate text-xs"
+                class="flex-1 truncate text-[12.5px]"
                 :class="activeSection === 'library' && ((folder.name === 'All References' && selectedFolder === null) || selectedFolder === folder.name)
                   ? 'text-brand font-bold'
-                  : 'text-ink font-semibold'"
+                  : 'text-ink-muted group-hover:text-ink font-semibold'"
               >
                 {{ formatFolderLabel(folder.name) }}
               </span>
 
               <span
-                class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-mono font-semibold text-ink"
-                :style="chipStyle(folder.color)"
+                class="shrink-0 px-1.5 py-0.5 text-[11px] font-mono tabular-nums rounded"
+                :class="activeSection === 'library' && ((folder.name === 'All References' && selectedFolder === null) || selectedFolder === folder.name)
+                  ? 'text-brand font-bold'
+                  : 'text-ink-subtle group-hover:text-ink-muted font-medium'"
               >
                 {{ getFolderBookmarks(folder).length }}
               </span>
@@ -1387,12 +1364,14 @@ onBeforeUnmount(() => {
         id="main-content"
         ref="cardViewRef"
         tabindex="-1"
-        class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 md:px-6 pt-2.5 sm:pt-4 pb-safe-main space-y-4 focus:outline-none"
+        class="flex-1 min-w-0 min-h-0 overflow-y-auto focus:outline-none"
+        :class="!showLandingHero && 'px-3 sm:px-4 md:px-6 pt-2.5 sm:pt-4 pb-safe-main space-y-4'"
       >
-        <!-- A. 未ログイン初期ビュー (Landing Hero / floppy.io風) -->
+        <!-- 未ログイン初期ビュー -->
         <template v-if="showLandingHero">
           <LandingHero
-            @explore-demo="enterDemoMode"
+            :authenticated="isAuthenticated"
+            @open-library="openLibrary"
             @open-auth="triggerAuthDialog"
           />
         </template>
@@ -1403,29 +1382,32 @@ onBeforeUnmount(() => {
           <section
             v-if="!isAuthenticated"
             aria-labelledby="manager-demo-title"
-            class="flex flex-col justify-between gap-2.5 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2.5 sm:flex-row sm:items-center sm:px-4"
+            class="demo-banner flex items-center gap-3 bg-brand-soft px-3 py-2 sm:px-4"
           >
-            <div class="min-w-0">
-              <h2 id="manager-demo-title" tabindex="-1" class="w-fit rounded text-sm font-bold text-ink">デモライブラリ</h2>
-              <p class="mt-0.5 text-xs leading-relaxed text-ink-muted">自分の資料やフォルダを保存するには、ログインが必要です。</p>
+            <div class="flex-1">
+              <h2 id="manager-demo-title" tabindex="-1" class="font-bold text-sm text-brand">デモライブラリ</h2>
+              <p class="mt-1 text-xs text-ink-muted">保存にはログインが必要です。</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
-              <button
-                type="button"
-                class="min-h-11 rounded-lg bg-brand px-3 text-xs font-bold text-brand-fg transition-colors hover:bg-brand-hover"
-                @click="triggerAuthDialog()"
-              >
-                ログイン / 無料登録
-              </button>
-              <button
-                type="button"
-                class="min-h-11 rounded-lg border border-canvas-border-strong bg-canvas-card px-3 text-xs font-semibold text-ink transition-colors hover:bg-canvas-hover"
-                @click="exitDemoMode"
-              >
-                トップに戻る
-              </button>
-            </div>
+            <button
+              type="button"
+              class="shrink-0 min-h-11 text-xs font-bold text-brand hover:underline sm:mr-2"
+              @click="exitDemoMode"
+            >
+              トップに戻る
+            </button>
           </section>
+
+          <div
+            v-if="boardStore.bookmarkLoadFailed || boardStore.folderLoadFailed"
+            role="alert"
+            class="flex items-center justify-between gap-3 rounded-xl border border-canvas-border bg-canvas-panel px-4 py-2 text-sm"
+          >
+            <span>{{ boardStore.bookmarkLoadFailed ? '資料' : 'フォルダ' }}を読み込めませんでした。</span>
+            <button type="button" class="shrink-0 py-2 font-bold text-brand hover:underline" :disabled="refreshingLibrary" @click="refreshLibrary">
+              {{ refreshingLibrary ? '読み込み中…' : '再試行' }}
+            </button>
+          </div>
+          <p v-else-if="!boardStore.hasLoadedBookmarks" role="status" class="py-2 text-sm text-ink-muted">資料を読み込んでいます…</p>
 
           <!-- モバイル用 3 構成クイック切替タブ（ハンバーガーを開かなくても1タップでホーム/検索/ライブラリを移動可能） -->
           <div role="group" aria-label="ライブラリの表示切り替え" class="md:hidden grid grid-cols-3 gap-1 p-1 rounded-xl bg-canvas-panel border border-canvas-border">
@@ -1464,7 +1446,7 @@ onBeforeUnmount(() => {
         <!-- 共通クイック保存バー（ホーム・ライブラリ表示時） -->
         <section
           v-if="activeSection !== 'search'"
-          class="p-2.5 sm:p-3.5 rounded-2xl bg-canvas-panel border transition-colors space-y-2 sm:space-y-2.5"
+          class="studio-frame p-2.5 sm:p-3.5 rounded-2xl bg-canvas-panel border transition-colors space-y-2 sm:space-y-2.5"
           :class="isDraggingFiles ? 'border-brand ring-2 ring-brand/30 bg-brand-soft/30' : 'border-canvas-border'"
           aria-label="資料の追加"
           @dragover.prevent="isDraggingFiles = true"
@@ -1479,23 +1461,23 @@ onBeforeUnmount(() => {
             class="hidden"
             @change="onFileInputChange"
           >
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 relative z-10">
             <div class="min-w-0">
+              <span class="studio-kicker mb-1">Quick Capture</span>
               <h2 class="text-xs sm:text-sm font-bold text-ink flex items-center gap-1.5 sm:gap-2">
-                <Bookmark class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-pixiv shrink-0" />
-                <span class="truncate">Drop &amp; Stash Reference</span>
+                <span class="truncate">資料を追加</span>
               </h2>
               <p class="text-[11px] text-ink-muted mt-0.5">
-                pixiv・Instagram・Web画像URLを貼り付け、または画像ファイルをドロップして保存
+                pixiv・Instagram・Webに対応<span class="hidden sm:inline">。画像のドロップもできます。</span>
               </p>
             </div>
 
             <div class="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto shrink-0">
               <button
                 type="button"
-                class="flex-1 sm:flex-initial min-w-0 px-2 sm:px-3 py-1.5 rounded-xl text-[11px] font-bold bg-canvas-bg hover:bg-canvas-hover text-ink border border-canvas-border-strong hover:border-brand transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                class="flex-1 sm:flex-initial min-w-0 min-h-10 sm:min-h-9 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-canvas-bg hover:bg-canvas-hover text-ink border border-canvas-border-strong hover:border-brand transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
                 title="ローカルの画像ファイルを追加"
-                @click="fileInputRef?.click()"
+                @click="requireAuth('画像のアップロード') && fileInputRef?.click()"
               >
                 <Upload class="w-3.5 h-3.5 text-ink-muted shrink-0" />
                 <span class="sm:hidden">追加</span>
@@ -1504,7 +1486,7 @@ onBeforeUnmount(() => {
 
               <NuxtLink
                 to="/view"
-                class="flex-1 sm:flex-initial min-w-0 px-2 sm:px-3 py-1.5 rounded-xl text-[11px] font-bold bg-pixiv-soft text-pixiv border border-pixiv/40 hover:border-pixiv transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                class="flex-1 sm:flex-initial min-w-0 min-h-10 sm:min-h-9 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-pixiv-soft text-pixiv border border-pixiv/40 hover:border-pixiv transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
               >
                 <Compass class="w-3.5 h-3.5 shrink-0" />
                 <span class="sm:hidden">pixiv</span>
@@ -1513,7 +1495,7 @@ onBeforeUnmount(() => {
 
               <NuxtLink
                 :to="boardStore.currentBoard ? `/board/${boardStore.currentBoard.id}` : '/canvas'"
-                class="flex-1 sm:flex-initial min-w-0 px-2 sm:px-3 py-1.5 rounded-xl text-[11px] font-bold bg-brand text-brand-fg hover:bg-brand-hover transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
+                class="flex-1 sm:flex-initial min-w-0 min-h-10 sm:min-h-9 px-2 sm:px-3 py-1.5 rounded-xl text-xs font-bold bg-brand text-brand-fg hover:bg-brand-hover transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
               >
                 <Layers class="w-3.5 h-3.5 shrink-0" />
                 <span class="sm:hidden">キャンバス</span>
@@ -1522,34 +1504,35 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div class="flex flex-col lg:flex-row items-stretch lg:items-center gap-2">
             <div class="relative flex-1 flex items-center min-w-0">
               <Globe class="absolute left-3 w-3.5 h-3.5 sm:w-4 sm:h-4 text-ink-subtle pointer-events-none" />
               <input
                 v-model="inputDropUrl"
                 type="url"
-                placeholder="https://www.pixiv.net/artworks/... または画像URL"
-                class="w-full bg-canvas-card border border-canvas-border rounded-xl pl-9 sm:pl-10 pr-4 py-1.5 sm:py-2 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-pixiv font-mono transition-colors"
+                placeholder="作品や画像のURLを貼り付け"
+                class="w-full min-h-10 sm:min-h-9 bg-canvas-card border border-canvas-border rounded-xl pl-9 sm:pl-10 pr-4 py-1.5 sm:py-2 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-pixiv font-mono transition-colors"
                 aria-label="URLをライブラリへ保存"
                 @keydown.enter="handleDropUrl"
               >
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <FolderSelectDropdown
+                class="min-w-0 flex-1 sm:w-44 sm:flex-none"
                 v-model="stashTargetFolder"
                 placeholder="保存先フォルダ"
-                button-class="text-xs h-8 sm:h-9"
+                button-class="text-xs h-10 sm:h-9 w-full"
               />
               <button
                 type="button"
-                class="px-2.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1 shrink-0 h-8 sm:h-9"
+                class="px-2.5 py-1.5 sm:py-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-1 shrink-0 h-10 sm:h-9"
                 :class="auth.autoTagging
                   ? 'bg-brand-soft text-brand border-brand/40 font-bold'
                   : 'bg-canvas-card text-ink-muted border-canvas-border hover:text-ink'"
-                :title="auth.autoTagging ? '自動AIタグ付け: ON（クリックでOFFに切替）' : '自動AIタグ付け: OFF（クリックでONに切替）'"
+                :title="auth.autoTagging ? '自動タグ付け: ON（クリックでOFFに切替）' : '自動タグ付け: OFF（クリックでONに切替）'"
                 @click="auth.setAutoTagging(!auth.autoTagging)"
               >
-                <Sparkles class="w-3.5 h-3.5" :class="auth.autoTagging ? 'text-brand' : 'opacity-40'" />
+                <Tags class="w-3.5 h-3.5" :class="auth.autoTagging ? 'text-brand' : 'opacity-40'" />
                 <span class="text-[11px] hidden sm:inline">自動タグ</span>
                 <span class="text-[10px] font-mono px-1 py-0.2 rounded" :class="auth.autoTagging ? 'bg-brand/15 text-brand' : 'bg-canvas-panel text-ink-subtle'">
                   {{ auth.autoTagging ? 'ON' : 'OFF' }}
@@ -1557,7 +1540,7 @@ onBeforeUnmount(() => {
               </button>
               <button
                 type="button"
-                class="px-3 sm:px-4 py-1.5 sm:py-2 bg-brand text-brand-fg hover:bg-brand-hover rounded-xl text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0 h-8 sm:h-9"
+                class="px-3 sm:px-4 py-1.5 sm:py-2 bg-brand text-brand-fg hover:bg-brand-hover rounded-xl text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1.5 shrink-0 h-10 sm:h-9"
                 :disabled="!inputDropUrl.trim() || isDropping"
                 @click="handleDropUrl"
               >
@@ -1575,8 +1558,9 @@ onBeforeUnmount(() => {
           <!-- フォルダダッシュボード -->
           <section class="space-y-3" aria-label="ブックマークフォルダダッシュボード">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <FolderOpen class="w-4 h-4 text-brand shrink-0" />
+              <div class="flex items-center gap-2.5">
+                <span class="studio-kicker hidden sm:inline-flex" aria-hidden="true">Collections</span>
+                <FolderOpen class="w-4 h-4 text-brand shrink-0 sm:hidden" />
                 <h1 class="text-sm sm:text-base font-bold text-ink">ブックマークフォルダ</h1>
                 <span class="text-xs font-mono text-ink-muted">({{ visibleFolders.length }})</span>
               </div>
@@ -1596,7 +1580,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="px-3 py-1.5 rounded-xl bg-brand text-brand-fg hover:bg-brand-hover text-xs font-bold transition-colors flex items-center gap-1 shrink-0"
-                  @click="showNewFolder = !showNewFolder"
+                  @click="requireAuth('フォルダの新規作成') && (showNewFolder = !showNewFolder)"
                 >
                   <Plus class="w-3.5 h-3.5" />
                   <span>新規フォルダ</span>
@@ -1707,6 +1691,13 @@ onBeforeUnmount(() => {
               >
                 <span class="w-2.5 h-2.5 rounded-full shrink-0 border border-black/15" :style="{ backgroundColor: item.color }" />
                 <span class="font-mono text-[10px]">{{ item.count }}</span>
+              </button>
+            </div>
+
+            <div v-if="!boardStore.folderLoadFailed && !refreshingLibrary && !visibleFolders.length && (folderQuery || selectedFolderColorFilter)" role="status" class="rounded-xl border border-canvas-border bg-canvas-panel p-5 text-center text-sm">
+              <p>条件に一致するフォルダがありません。</p>
+              <button type="button" class="mt-2 py-2 font-bold text-brand hover:underline" @click="folderQuery = ''; selectedFolderColorFilter = null">
+                絞り込みをリセット
               </button>
             </div>
 
@@ -1882,14 +1873,16 @@ onBeforeUnmount(() => {
           <!-- 検索モード用: スマート総合検索パネル -->
           <section
             v-if="activeSection === 'search'"
-            class="p-3 sm:p-4 rounded-2xl bg-canvas-panel border border-canvas-border space-y-3"
+            class="studio-frame p-3 sm:p-4 rounded-2xl bg-canvas-panel border border-canvas-border space-y-3"
             aria-label="スマート総合検索"
           >
             <div class="flex items-center justify-between gap-2">
-              <h1 class="text-sm sm:text-base font-bold text-ink flex items-center gap-2">
-                <Search class="w-4 h-4 text-brand shrink-0" />
-                <span>スマート総合検索</span>
-              </h1>
+              <div>
+                <span class="studio-kicker mb-1">Index &amp; Visual Search</span>
+                <h1 class="text-sm sm:text-base font-bold text-ink flex items-center gap-2">
+                  <span>スマート総合検索</span>
+                </h1>
+              </div>
               <button
                 v-if="hasActiveSearchFilters"
                 type="button"
@@ -1910,7 +1903,7 @@ onBeforeUnmount(() => {
                   ref="smartSearchInputRef"
                   v-model="searchQuery"
                   type="search"
-                  placeholder="Ollama AI 検索 (「女の子」「水着」「猫」など入力でサジェスト表示)..."
+                  placeholder="キーワード・被写体・タグ・配色イメージで検索（例: 女の子、逆光、風景）..."
                   class="w-full bg-canvas-bg border border-canvas-border-strong rounded-xl pl-10 pr-9 py-2.5 text-xs sm:text-sm text-ink placeholder:text-ink-muted focus:outline-none focus:border-brand transition-colors"
                   aria-label="スマート総合検索キーワード"
                   @focus="handleSearchInputFocus"
@@ -1935,11 +1928,11 @@ onBeforeUnmount(() => {
               >
                 <!-- A. キーワード入力時 -->
                 <template v-if="searchQuery.trim()">
-                  <!-- Ollama AI 視覚被写体認識サジェスト -->
+                  <!-- 視覚被写体認識サジェスト -->
                   <div v-if="ollamaAIIntent || ollamaAIMatches.length" class="p-2.5 bg-brand/5 space-y-1.5">
-                    <p class="text-[10px] font-bold uppercase tracking-wider text-brand flex items-center gap-1">
-                      <Sparkles class="w-3 h-3 text-brand" />
-                      <span>Ollama AI 視覚被写体認識</span>
+                    <p class="text-[10px] font-bold uppercase tracking-wider text-brand flex items-center gap-1 font-mono">
+                      <ScanEye class="w-3 h-3 text-brand" />
+                      <span>視覚特徴マッチ</span>
                     </p>
                     <button
                       type="button"
@@ -1947,17 +1940,17 @@ onBeforeUnmount(() => {
                       @click="selectSuggestItem(searchQuery)"
                     >
                       <div class="flex items-center gap-2 min-w-0">
-                        <span class="w-2 h-2 rounded-full bg-brand animate-ping shrink-0" />
+                        <span class="w-1.5 h-1.5 rounded-full bg-brand shrink-0" />
                         <div class="min-w-0">
                           <p class="text-xs font-bold text-ink group-hover:text-brand truncate">
-                            ✨「{{ ollamaAIIntent || searchQuery }}」を画像から自動検出
+                            「{{ ollamaAIIntent || searchQuery }}」の視覚特徴に一致
                           </p>
                           <p class="text-[10px] text-ink-muted truncate">
-                            タグの有無に関係なく被写体特徴から抽出
+                            タグ未設定の資料も含めて被写体・構図から抽出
                           </p>
                         </div>
                       </div>
-                      <span class="text-xs font-mono font-bold text-brand bg-brand/10 px-2 py-0.5 rounded-full shrink-0">
+                      <span class="text-xs font-mono font-bold text-brand bg-brand/10 px-2 py-0.5 rounded-md shrink-0">
                         {{ ollamaAIMatchedIds.length || visibleBookmarks.length }} 件
                       </span>
                     </button>
@@ -2001,16 +1994,15 @@ onBeforeUnmount(() => {
                       </button>
                     </div>
                     <p v-else class="text-[11px] text-ink-muted">
-                      「{{ searchQuery }}」に一致するタグはありません（AI視覚認識または予測キーワードが適用されます）
+                      「{{ searchQuery }}」に一致するタグはありません（視覚特徴および関連キーワードで検索します）
                     </p>
                   </div>
 
-                  <!-- AI予測同義語・派生キーワード (Ollama / 辞書) -->
+                  <!-- 関連キーワード -->
                   <div v-if="predictedSuggestions.length" class="p-2.5 space-y-1.5">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
-                      <Sparkles class="w-3 h-3 text-brand" />
-                      <span>AI予測・関連キーワード</span>
-                      <span v-if="predictionSource === 'ollama'" class="text-[9px] px-1 py-0.2 rounded bg-brand/10 text-brand font-mono font-medium">Ollama</span>
+                      <Hash class="w-3 h-3 text-brand" />
+                      <span>関連キーワード</span>
                     </p>
                     <div class="flex flex-wrap gap-1.5">
                       <button
@@ -2031,18 +2023,18 @@ onBeforeUnmount(() => {
                   <!-- おすすめ被写体クイック検索 -->
                   <div class="p-3 space-y-2">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
-                      <Sparkles class="w-3 h-3 text-brand" />
-                      <span>おすすめの被写体・ジャンル検索 (タグなしでも自動認識)</span>
+                      <ScanEye class="w-3 h-3 text-brand" />
+                      <span>よく使われるモチーフ・ジャンル検索</span>
                     </p>
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                       <button
                         v-for="item in SUGGEST_RECOMMENDED_KEYWORDS"
                         :key="item.label"
                         type="button"
-                        class="p-2 rounded-xl text-left bg-canvas-bg hover:bg-canvas-hover border border-canvas-border hover:border-brand/40 transition-all flex items-center gap-2 group cursor-pointer"
+                        class="p-2 rounded-xl text-left bg-canvas-bg hover:bg-canvas-hover border border-canvas-border hover:border-brand/50 transition-all flex items-center gap-2.5 group cursor-pointer"
                         @click="selectSuggestItem(item.label)"
                       >
-                        <span class="text-base shrink-0">{{ item.icon }}</span>
+                        <span class="text-[10px] font-mono font-bold text-brand bg-brand-soft px-1.5 py-0.5 rounded shrink-0">{{ item.code }}</span>
                         <div class="min-w-0">
                           <p class="text-xs font-bold text-ink group-hover:text-brand truncate">{{ item.label }}</p>
                           <p class="text-[9px] text-ink-muted truncate">{{ item.hint }}</p>
@@ -2055,7 +2047,7 @@ onBeforeUnmount(() => {
                   <div v-if="popularAiTags.length" class="p-3 space-y-2">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
                       <Tag class="w-3 h-3 text-brand" />
-                      <span>人気のAI解析タグで絞り込み</span>
+                      <span>よく使われているタグ</span>
                     </p>
                     <div class="flex flex-wrap gap-1.5 max-h-[140px] overflow-y-auto">
                       <button
@@ -2082,29 +2074,29 @@ onBeforeUnmount(() => {
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span
                   v-if="ollamaAIIntent || ollamaAIMatchedIds.length"
-                  class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-brand/10 text-brand font-medium text-[11px]"
+                  class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-brand/10 text-brand font-medium text-[11px]"
                 >
-                  <Sparkles class="w-3 h-3 text-brand shrink-0" />
-                  <span>✨ Ollama AI: <strong>{{ ollamaAIIntent || searchQuery }}</strong> ({{ visibleBookmarks.length }}件)</span>
+                  <ScanEye class="w-3 h-3 text-brand shrink-0" />
+                  <span>視覚マッチ: <strong>{{ ollamaAIIntent || searchQuery }}</strong> (<span class="font-mono">{{ visibleBookmarks.length }}</span>件)</span>
                 </span>
                 <span v-else class="text-[11px]">
                   「{{ searchQuery }}」の検索結果: <strong class="text-ink font-mono">{{ visibleBookmarks.length }}</strong> 件
                 </span>
               </div>
 
-              <!-- AI予測展開トグル -->
+              <!-- 関連タグ展開トグル -->
               <button
                 type="button"
                 class="text-[11px] px-2 py-0.5 rounded-lg border transition-colors flex items-center gap-1 cursor-pointer"
                 :class="isSemanticExpansionEnabled
                   ? 'bg-brand/10 text-brand border-brand/30'
                   : 'bg-canvas-bg text-ink-muted border-canvas-border hover:text-ink'"
-                :title="isSemanticExpansionEnabled ? '予測タグによる展開検索が有効です' : '完全一致のみに制限します'"
+                :title="isSemanticExpansionEnabled ? '関連タグを含めた展開検索が有効です' : '完全一致のみに制限します'"
                 @click="isSemanticExpansionEnabled = !isSemanticExpansionEnabled"
               >
-                <Sparkles class="w-3 h-3" />
-                <span>AI関連タグ自動展開:</span>
-                <span class="font-bold">{{ isSemanticExpansionEnabled ? 'ON' : 'OFF' }}</span>
+                <Hash class="w-3 h-3" />
+                <span>関連タグ展開:</span>
+                <span class="font-bold font-mono">{{ isSemanticExpansionEnabled ? 'ON' : 'OFF' }}</span>
               </button>
             </div>
 
@@ -2266,12 +2258,13 @@ onBeforeUnmount(() => {
           <!-- ライブラリモード用: シンプルなフォルダ見出し & 切替バー -->
           <section
             v-else
-            class="p-3 rounded-2xl bg-canvas-panel border border-canvas-border space-y-2.5"
+            class="studio-frame p-3 rounded-2xl bg-canvas-panel border border-canvas-border space-y-2.5"
             aria-label="ライブラリ表示設定"
           >
-            <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 relative z-10">
               <div class="flex items-center gap-2 min-w-0">
-                <Bookmark class="w-4 h-4 text-brand shrink-0" />
+                <span class="studio-kicker hidden sm:inline-flex mr-0.5" aria-hidden="true">Library</span>
+                <Bookmark class="w-4 h-4 text-brand shrink-0 sm:hidden" />
                 <h1 class="text-sm sm:text-base font-bold text-ink truncate">
                   {{ selectedFolder || 'すべてのブックマーク' }}
                 </h1>
@@ -2561,8 +2554,8 @@ onBeforeUnmount(() => {
                 v-if="searchQuery.trim() && isSemanticExpansionEnabled && predictedSuggestions.length"
                 class="text-[11px] font-normal px-1.5 py-0.5 rounded bg-brand/10 text-brand flex items-center gap-1"
               >
-                <Sparkles class="w-3 h-3 text-brand" />
-                <span>AI予測展開中</span>
+                <Hash class="w-3 h-3 text-brand" />
+                <span>関連展開中</span>
               </span>
             </span>
             <div class="flex items-center gap-0.5 p-0.5 rounded-xl border border-canvas-border-strong bg-canvas-panel" role="group" aria-label="表示形式の切り替え">
@@ -2660,14 +2653,14 @@ onBeforeUnmount(() => {
                     loading="lazy"
                   >
 
-                  <!-- Ollama AI 認識バッジ（検索タブ時） -->
+                  <!-- 視覚特徴マッチバッジ（検索タブ時） -->
                   <span
                     v-if="activeSection === 'search' && searchQuery.trim() && getOllamaAIMatch(b.id)"
-                    class="absolute bottom-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-bold bg-brand/90 text-brand-fg backdrop-blur-xs shadow-xs flex items-center gap-1 z-10"
+                    class="absolute bottom-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-canvas-panel/90 text-brand border border-canvas-border shadow-xs flex items-center gap-1 z-10"
                     :title="getOllamaAIMatch(b.id)?.reasons.join('\n')"
                   >
-                    <Sparkles class="w-2.5 h-2.5" />
-                    <span>AI認識</span>
+                    <ScanEye class="w-2.5 h-2.5" />
+                    <span>MATCH</span>
                   </span>
 
                   <!-- ホバー・キーボードフォーカス時アクション -->
@@ -2786,11 +2779,11 @@ onBeforeUnmount(() => {
                     <p class="text-xs font-semibold text-ink truncate">{{ b.title }}</p>
                     <span
                       v-if="activeSection === 'search' && searchQuery.trim() && getOllamaAIMatch(b.id)"
-                      class="px-1.5 py-0.2 rounded text-[9px] font-bold bg-brand/10 text-brand shrink-0 flex items-center gap-0.5"
+                      class="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-brand/10 text-brand shrink-0 flex items-center gap-0.5"
                       :title="getOllamaAIMatch(b.id)?.reasons.join('\n')"
                     >
-                      <Sparkles class="w-2.5 h-2.5" />
-                      <span>AI認識</span>
+                      <ScanEye class="w-2.5 h-2.5" />
+                      <span>MATCH</span>
                     </span>
                   </div>
                   <p class="text-[11px] text-ink-subtle truncate flex items-center gap-1.5">
@@ -2845,7 +2838,7 @@ onBeforeUnmount(() => {
 
             <!-- 空状態 -->
             <div
-              v-if="!visibleBookmarks.length"
+              v-if="boardStore.hasLoadedBookmarks && !boardStore.bookmarkLoadFailed && !visibleBookmarks.length"
               class="py-16 text-center space-y-3 bg-canvas-panel rounded-2xl border border-canvas-border"
             >
               <Bookmark class="w-8 h-8 text-ink-subtle mx-auto" />

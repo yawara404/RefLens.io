@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LogIn, UserPlus, Compass, Layers, Sparkles } from 'lucide-vue-next'
+import { LogIn, UserPlus } from 'lucide-vue-next'
 
 const emit = defineEmits<{
   (e: 'open-auth', mode?: 'login' | 'register'): void
@@ -7,16 +7,16 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <div class="rounded-2xl border border-canvas-border-strong bg-canvas-panel p-4 space-y-3.5 shadow-sm text-left">
-    <div class="space-y-1">
-      <p class="text-[10px] font-mono font-bold text-brand uppercase tracking-wider">
-        WELCOME / REFERENCE READY
+  <div class="studio-panel rounded-2xl border border-canvas-border-strong bg-canvas-panel p-4 space-y-3.5 shadow-sm text-left">
+    <div class="space-y-1 relative z-10">
+      <p class="studio-kicker mb-1">
+        Reference Ready
       </p>
       <h2 class="text-sm font-bold text-ink">
         RefLens.io へようこそ
       </h2>
       <p class="text-[11px] text-ink-muted leading-relaxed">
-        Raindrop × pixiv × PureRef。創作者のためのAI解析・参照資料ブックマーク＆無限キャンバス。
+        Raindrop × pixiv × PureRef。創作者のための参照資料ブックマーク＆無限キャンバス。
       </p>
     </div>
 

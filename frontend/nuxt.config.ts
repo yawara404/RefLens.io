@@ -84,7 +84,7 @@ export default defineNuxtConfig({
     '/favicon.svg': {
       headers: { 'Cache-Control': 'public, max-age=604800' },
     },
-    '/card-v2.png': {
+    '/card-v3.png': {
       headers: { 'Cache-Control': 'public, max-age=604800' },
     },
   },
@@ -119,8 +119,8 @@ export default defineNuxtConfig({
           property: 'og:description',
           content: HOME_DESCRIPTION
         },
-        { property: 'og:image', content: publicSiteUrl('card-v2.png') },
-        { property: 'og:image:secure_url', content: publicSiteUrl('card-v2.png') },
+        { property: 'og:image', content: publicSiteUrl('card-v3.png') },
+        { property: 'og:image:secure_url', content: publicSiteUrl('card-v3.png') },
         { property: 'og:image:type', content: 'image/png' },
         { property: 'og:image:width', content: '1200' },
         { property: 'og:image:height', content: '630' },
@@ -134,18 +134,16 @@ export default defineNuxtConfig({
           content: HOME_DESCRIPTION
         },
         { name: 'twitter:url', content: SITE_URL },
-        { name: 'twitter:image', content: publicSiteUrl('card-v2.png') },
+        { name: 'twitter:image', content: publicSiteUrl('card-v3.png') },
         { name: 'twitter:image:alt', content: 'RefLens.io のカード画像（無限キャンバスのイメージ）' },
       ],
       link: [
         { rel: 'canonical', key: 'canonical', href: SITE_URL },
         { rel: 'sitemap', type: 'application/xml', title: 'Sitemap', href: `${appBase}sitemap.xml` },
-        { rel: 'icon', type: 'image/svg+xml', href: `${appBase}favicon.svg` },
-        { rel: 'icon', type: 'image/x-icon', href: `${appBase}favicon.ico` },
-        { rel: 'apple-touch-icon', href: `${appBase}favicon-card.png` },
+        { rel: 'icon', type: 'image/svg+xml', href: `${appBase}favicon.svg?v=10` },
         { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
         { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
-        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap' }
+        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap' }
       ]
     }
   },

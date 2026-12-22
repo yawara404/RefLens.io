@@ -7,7 +7,7 @@ const { preference, resolvedTheme, setPreference } = useTheme()
 const isOpen = ref(false)
 
 const options: { value: ThemePreference; label: string; desc: string; icon: any }[] = [
-  { value: 'light', label: 'ライトテーマ', desc: '明るく視認性の高い標準表示', icon: Sun },
+  { value: 'light', label: 'ライトテーマ', desc: '明るく視認性の高い表示', icon: Sun },
   { value: 'dark', label: 'ダークテーマ', desc: '暗所での作業やキャンバス閲覧向け', icon: Moon },
   { value: 'auto', label: 'OSの設定に合わせる', desc: 'デバイスの外観モードに自動追従', icon: Monitor },
 ]
@@ -27,15 +27,14 @@ const { dialogRef } = useDialogA11y(isOpen, () => { isOpen.value = false })
   <div class="relative shrink-0">
     <button
       type="button"
-      class="flex items-center gap-1.5 p-2 xl:px-2.5 xl:py-1.5 rounded-xl text-xs text-ink hover:text-brand hover:bg-canvas-hover transition-colors border border-canvas-border-strong font-bold whitespace-nowrap"
+      class="flex p-2 sm:p-2.5 rounded-lg text-ink hover:text-brand hover:bg-canvas-hover transition-colors"
       :title="`テーマ: ${current.label}（現在 ${resolvedTheme === 'dark' ? 'ダーク' : 'ライト'}）`"
       :aria-label="`テーマ設定を開く（現在 ${current.label}）`"
       aria-haspopup="dialog"
       :aria-expanded="isOpen"
       @click="isOpen = !isOpen"
     >
-      <component :is="CurrentIcon" class="w-4 h-4 lg:w-3.5 lg:h-3.5 text-brand" />
-      <span class="hidden xl:inline font-bold">{{ current.label }}</span>
+      <component :is="CurrentIcon" class="w-[18px] h-[18px]" />
     </button>
 
     <Teleport to="body">

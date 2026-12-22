@@ -4,7 +4,8 @@ import {
   X,
   ExternalLink,
   Plus,
-  Sparkles,
+  ScanEye,
+  Tags,
   Instagram,
   Trash2,
   ChevronLeft,
@@ -299,12 +300,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
             </button>
           </div>
 
-          <!-- AI解析 -->
+          <!-- 視覚解析データ -->
           <template v-if="item.ai_analysis && (item.ai_analysis.composition || item.ai_analysis.lighting || item.ai_analysis.palette?.length)">
             <div class="space-y-2">
-              <p class="text-[10px] font-mono uppercase text-ink-subtle flex items-center gap-1.5">
-                <Sparkles class="w-3 h-3 text-brand" />
-                AI Visual Anatomy
+              <p class="studio-kicker">
+                Visual Anatomy
               </p>
 
               <div v-if="item.ai_analysis.palette?.length" class="flex items-center gap-1.5 flex-wrap">
@@ -347,8 +347,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown))
                 :disabled="isAnalyzing"
                 @click="handleTriggerAi"
               >
-                <Sparkles class="w-3 h-3" />
-                <span>{{ isAnalyzing ? 'AI解析中...' : 'AIで自動タグ生成' }}</span>
+                <Tags class="w-3 h-3" />
+                <span>{{ isAnalyzing ? '抽出中...' : 'タグを自動抽出' }}</span>
               </button>
             </div>
 

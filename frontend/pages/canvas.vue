@@ -11,21 +11,32 @@ useSeo({
 })
 
 const boardStore = useBoardStore()
+const router = useRouter()
 const error = ref('')
 const loading = ref(false)
 
 async function openCanvas() {
+  const entryRoute = router.currentRoute.value
   loading.value = true
   error.value = ''
-  // 現在のボードは別アカウントの古い状態かもしれないため、APIで再確認する。
-  const target = await boardStore.loadFirstBoard()
 
-  if (target?.id) {
-    await navigateTo(`/board/${target.id}`, { replace: true })
-  } else {
+  try {
+    // ボードの詳細は遷移先で読み込む。ここでは現在のセッションの遷移先だけを取得する。
+    const [target] = await boardStore.fetchBoardTabs()
+    if (router.currentRoute.value !== entryRoute) return
+    if (target?.id) {
+      await router.replace(`/board/${target.id}`)
+      return
+    }
+  } catch (cause) {
+    console.error('Failed to open canvas:', cause)
+  } finally {
+    loading.value = false
+  }
+
+  if (router.currentRoute.value === entryRoute) {
     error.value = 'キャンバスを読み込めませんでした。APIサーバーの接続を確認して再試行してください。'
   }
-  loading.value = false
 }
 
 onMounted(openCanvas)

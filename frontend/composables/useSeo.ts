@@ -14,7 +14,7 @@ export interface PageSeo {
 }
 
 const SITE_LOCALE = 'ja_JP'
-const DEFAULT_IMAGE = '/card-v2.png'
+const DEFAULT_IMAGE = '/card-v3.png'
 const IMAGE_WIDTH = '1200'
 const IMAGE_HEIGHT = '630'
 

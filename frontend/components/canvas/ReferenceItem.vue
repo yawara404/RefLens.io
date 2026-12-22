@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   Lock,
-  Sparkles,
+  ScanEye,
   ExternalLink,
   Instagram,
   Globe,
@@ -236,13 +236,13 @@ const sourceBadgeClass = computed(() => {
         <span class="truncate">{{ item.media.folder_name }}</span>
       </div>
 
-      <!-- AI解析済みマーカー -->
+      <!-- 解析データ保持マーカー -->
       <div
         v-if="item.ai_analysis && isSelected"
-        class="absolute bottom-2 right-2 bg-brand px-1.5 py-0.5 rounded text-[10px] font-medium text-brand-fg flex items-center gap-1 shadow-canvas-item z-10"
+        class="absolute bottom-2 right-2 bg-canvas-panel/90 text-brand border border-canvas-border px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold flex items-center gap-1 shadow-canvas-item z-10"
+        title="解析データあり"
       >
-        <Sparkles class="w-3 h-3" />
-        <span class="hidden sm:inline">AI</span>
+        <ScanEye class="w-3 h-3" />
       </div>
     </div>
 

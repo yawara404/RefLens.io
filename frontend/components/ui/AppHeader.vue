@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { FolderOpen, Compass, Layers, Menu, X, Info, Shield, FileText, HelpCircle, Keyboard } from 'lucide-vue-next'
+import RefCompass from './RefCompass.vue'
+import { Menu, X, HelpCircle, Keyboard } from 'lucide-vue-next'
+import { useWorkspaceNav } from '~/composables/useWorkspaceNav'
 import { useBoardStore } from '~/stores/boardStore'
 import { useHelpStore } from '~/stores/helpStore'
 import { useMobileNav } from '~/composables/useMobileNav'
@@ -10,28 +12,9 @@ import MobileNavLinks from '~/components/ui/MobileNavLinks.vue'
 
 const route = useRoute()
 const boardStore = useBoardStore()
+const { currentSection, navItems } = useWorkspaceNav()
 const helpStore = useHelpStore()
 const mobileNav = useMobileNav()
-
-const NAV_ITEMS = [
-  { key: 'manager', label: 'Manager', to: '/', icon: FolderOpen },
-  { key: 'view', label: 'View (pixiv)', to: '/view', icon: Compass },
-  { key: 'canvas', label: 'Canvas', to: '/canvas', icon: Layers },
-] as const
-
-const SITE_LINKS = [
-  { to: '/about', label: 'このサイトについて', icon: Info },
-  { to: '/privacy', label: 'プライバシーポリシー', icon: Shield },
-  { to: '/terms', label: '利用上の注意', icon: FileText },
-] as const
-
-/** 現在地: Canvas は /canvas と /board/:id の両方 */
-const currentSection = computed<'manager' | 'view' | 'canvas'>(() => {
-  const path = route.path
-  if (path.startsWith('/view')) return 'view'
-  if (path.startsWith('/board') || path.startsWith('/canvas')) return 'canvas'
-  return 'manager'
-})
 
 /** ページ独自のサイドメニューを持たないページ（/board, /account, /about 等）ではヘッダー側でモバイルナビドロワーを描画 */
 const hasStandaloneDrawer = computed(() => {
@@ -63,25 +46,15 @@ function handleLogoClick() {
   window.scrollTo({ top: 0, behavior })
 }
 
-const navItems = computed(() =>
-  NAV_ITEMS.map(item => ({
-    ...item,
-    // Canvas はアクティブなボードがあればそのボードへ直接遷移させる
-    to: item.key === 'canvas' && boardStore.currentBoard
-      ? `/board/${boardStore.currentBoard.id}`
-      : item.to,
-  }))
-)
-
 watch(() => route.fullPath, () => {
   mobileNav.close()
 })
 </script>
 
 <template>
-  <header class="h-14 border-b border-canvas-border bg-canvas-panel px-3 md:px-5 flex items-center justify-between gap-2 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sticky top-0 z-40 select-none">
+  <header class="flex md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] h-14 shrink-0 items-center justify-between gap-2 border-b border-canvas-border bg-canvas-panel px-3 md:px-3 lg:px-5 sticky top-0 z-40 select-none">
     <!-- 左: ハンバーガーメニュー（モバイル）+ ロゴ -->
-    <div class="flex items-center gap-2 min-w-0 justify-self-start">
+    <div class="flex items-center gap-2 min-w-0 md:justify-self-start">
       <button
         type="button"
         class="md:hidden p-1.5 -ml-1 rounded-lg text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors shrink-0"
@@ -95,72 +68,57 @@ watch(() => route.fullPath, () => {
 
       <NuxtLink
         to="/"
-        class="flex items-center gap-2 min-w-0"
+        class="flex items-center gap-2.5 min-w-0 group"
         aria-label="RefLens.io ホーム"
         title="トップへ戻る"
         @click="handleLogoClick"
       >
-        <div class="w-8 h-8 rounded-xl bg-brand text-brand-fg flex items-center justify-center shrink-0">
-          <Compass class="w-4 h-4 stroke-[2.5]" />
-        </div>
-        <div class="flex flex-col leading-none min-w-0">
-          <span class="text-sm font-bold tracking-tight text-ink truncate">
-            RefLens<span class="text-pixiv">.io</span>
-          </span>
-          <span class="text-[9px] text-ink-subtle font-mono mt-0.5 hidden sm:block">
-            Raindrop x pixiv x PureRef
-          </span>
-        </div>
+        <RefCompass class="w-[28px] sm:w-[30px] text-brand transition-transform duration-200 group-hover:scale-[1.04]" />
+        <span class="text-lg sm:text-[19px] font-bold tracking-[-0.03em] text-ink">RefLens<span class="text-brand">.io</span></span>
       </NuxtLink>
     </div>
 
-    <!-- 中央: 3構成ナビゲーション（PC・タブレット横向きで表示、モバイルはハンバーガーメニュー内に格納） -->
-    <nav class="hidden md:grid grid-cols-3 gap-0.5 p-1 rounded-xl border border-canvas-border-strong bg-canvas-card justify-self-center" aria-label="メインナビゲーション">
+    <!-- 中央: 3構成ナビゲーション（左右要素の幅に左右されず画面中央に固定配置） -->
+    <nav class="workspace-nav hidden md:flex md:justify-self-center self-stretch gap-3 lg:gap-10" aria-label="メインナビゲーション">
       <NuxtLink
         v-for="item in navItems"
-        :key="item.to"
+        :key="item.key"
         :to="item.to"
-        class="w-24 xl:w-28 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+        class="flex items-center justify-center gap-2 border-b-[2.5px] pt-[2.5px] px-1.5 text-[13px] font-bold tracking-tight transition-colors whitespace-nowrap"
         :class="currentSection === item.key
-          ? 'bg-brand text-brand-fg shadow-sm'
-          : 'text-ink hover:text-brand hover:bg-canvas-hover'"
+          ? 'border-brand text-brand'
+          : 'border-transparent text-ink-muted hover:text-ink'"
         :aria-current="currentSection === item.key ? 'page' : undefined"
       >
-        <component :is="item.icon" class="w-3.5 h-3.5 shrink-0" />
+        <component :is="item.icon" class="w-4 h-4 shrink-0" />
         <span>{{ item.label }}</span>
       </NuxtLink>
     </nav>
 
-    <!-- 右: アクション（ショートカットモーダル + テーマ切替 + 一番右にヘルプ専用ページ） -->
-    <div class="flex items-center gap-1.5 sm:gap-2 justify-self-end shrink-0">
-      <AuthButton />
-
+    <div class="flex items-center justify-self-end gap-0.5 lg:gap-1 shrink-0 md:justify-self-end">
       <!-- キーボードショートカット一覧モーダル呼び出し -->
       <button
         type="button"
-        class="hidden lg:inline-flex p-2 rounded-xl text-ink hover:text-brand hover:bg-canvas-hover border border-canvas-border-strong bg-canvas-card transition-colors select-none"
+        class="hidden lg:inline-flex p-2.5 rounded-lg text-ink hover:text-brand hover:bg-canvas-hover transition-colors select-none"
         title="キーボードショートカット（?）"
         aria-label="キーボードショートカット一覧を開く"
         @click="helpStore.toggle()"
       >
-        <Keyboard class="w-4 h-4" />
+        <Keyboard class="w-[18px] h-[18px]" />
       </button>
 
       <ThemeToggle />
 
-      <!-- ヘルプ（Tunedrop風の専用ページへの遷移ボタン: 一番右に配置） -->
       <NuxtLink
         to="/help"
-        class="flex shrink-0 items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition-colors border select-none whitespace-nowrap"
-        :class="route.path === '/help'
-          ? 'bg-brand text-brand-fg border-brand shadow-sm'
-          : 'text-ink hover:text-brand hover:bg-canvas-hover border-canvas-border-strong bg-canvas-card'"
+        class="hidden min-[365px]:block p-2 sm:p-2.5 rounded-lg transition-colors"
+        :class="route.path === '/help' ? 'text-brand bg-brand-soft' : 'text-ink hover:text-brand hover:bg-canvas-hover'"
         title="使い方・操作ガイド（ヘルプ）"
         aria-label="使い方・操作ガイド（ヘルプ）"
       >
-        <HelpCircle class="w-4 h-4 shrink-0" :class="route.path === '/help' ? 'text-white' : 'text-brand'" />
-        <span class="hidden xl:inline">ヘルプ</span>
+        <HelpCircle class="w-[18px] h-[18px]" />
       </NuxtLink>
+      <AuthButton class="ml-1 lg:ml-3" />
     </div>
   </header>
 

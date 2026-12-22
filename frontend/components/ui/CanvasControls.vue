@@ -8,8 +8,7 @@ import {
   Maximize2,
   RotateCcw,
   Palette,
-  Sparkles,
-  Check,
+  ScanEye,
   Compass,
   SlidersHorizontal,
   Undo2,
@@ -20,7 +19,6 @@ import {
   X,
 } from 'lucide-vue-next'
 import { useBoardStore } from '~/stores/boardStore'
-import { useAuthStore } from '~/stores/authStore'
 import { useToast } from '~/composables/useToast'
 import { useRequireAuth } from '~/composables/useRequireAuth'
 
@@ -36,7 +34,6 @@ const emit = defineEmits<{
 }>()
 
 const boardStore = useBoardStore()
-const auth = useAuthStore()
 const toast = useToast()
 
 /** ログイン専用アクションのガード（通知とダイアログ起動は共通 composable） */
@@ -104,7 +101,7 @@ function setTheme(theme: string) {
 </script>
 
 <template>
-  <div class="w-max max-w-full overflow-x-auto no-scrollbar flex items-center gap-1 sm:gap-1.5 floating-bar px-2 sm:px-2.5 py-1.5 rounded-2xl select-none shadow-pop whitespace-nowrap">
+  <div aria-label="キャンバス操作" role="group" class="canvas-dock w-max max-w-full overflow-x-auto no-scrollbar flex items-center gap-1 sm:gap-1.5 floating-bar px-2 sm:px-2.5 py-1.5 rounded-2xl select-none shadow-pop whitespace-nowrap">
     <input
       ref="fileInputRef"
       type="file"
@@ -127,7 +124,7 @@ function setTheme(theme: string) {
       @click="boardStore.toggleBrowser()"
     >
       <Bookmark class="w-3.5 h-3.5 shrink-0" />
-      <span class="whitespace-nowrap">ブックマーク</span>
+      <span class="hidden sm:inline whitespace-nowrap">ブックマーク</span>
       <span
         class="hidden sm:inline-block px-1.5 py-0.2 rounded-full text-[10px] font-mono shrink-0"
         :class="boardStore.isBrowserOpen ? 'bg-white/20 text-white' : 'bg-canvas-card text-ink-muted'"
@@ -140,11 +137,12 @@ function setTheme(theme: string) {
     <button
       type="button"
       class="shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold text-ink hover:text-brand border border-canvas-border-strong bg-canvas-bg hover:bg-canvas-hover transition-colors"
+      aria-label="キャンバス上の資料を一括でフォルダに保存"
       title="キャンバス上の資料を一括でフォルダに保存"
       @click="emit('open-save-modal')"
     >
       <Folder class="w-3.5 h-3.5 text-brand shrink-0" />
-      <span class="whitespace-nowrap">一括セーブ</span>
+      <span class="hidden sm:inline whitespace-nowrap">一括保存</span>
     </button>
 
     <!-- 2. 資料を追加 -->
@@ -156,7 +154,7 @@ function setTheme(theme: string) {
       @click="isAddModalOpen = true"
     >
       <Plus class="w-3.5 h-3.5 shrink-0" />
-      <span class="whitespace-nowrap">追加</span>
+      <span class="hidden sm:inline whitespace-nowrap">追加</span>
     </button>
 
     <button
@@ -169,7 +167,7 @@ function setTheme(theme: string) {
       <Upload class="w-4 h-4 shrink-0" />
     </button>
 
-    <div class="h-4 w-px bg-canvas-border mx-0.5 shrink-0" />
+    <div class="hidden sm:block h-4 w-px bg-canvas-border mx-0.5 shrink-0" />
 
     <!-- 3. Undo / Redo -->
     <button
@@ -194,7 +192,7 @@ function setTheme(theme: string) {
       <Redo2 class="w-4 h-4 shrink-0" />
     </button>
 
-    <div class="h-4 w-px bg-canvas-border mx-0.5 shrink-0" />
+    <div class="hidden sm:block h-4 w-px bg-canvas-border mx-0.5 shrink-0" />
 
     <!-- 4. 全体表示 & 整列・表示設定 -->
     <button
@@ -219,23 +217,18 @@ function setTheme(theme: string) {
       <span class="hidden md:inline whitespace-nowrap">整列・表示</span>
     </button>
 
-    <!-- 5. AI 解析 -->
+    <!-- 5. 資料インスペクタ -->
     <button
       type="button"
       class="shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold text-brand bg-brand-soft hover:bg-brand hover:text-brand-fg transition-colors"
-      title="AI 解析パネル [I]"
-      aria-label="AI 解析パネル"
+      title="資料インスペクタ [I]"
+      aria-label="資料インスペクタ"
       @click="emit('open-insight')"
     >
-      <Sparkles class="w-3.5 h-3.5 shrink-0" />
-      <span class="hidden sm:inline whitespace-nowrap">AI解析</span>
+      <ScanEye class="w-3.5 h-3.5 shrink-0" />
+      <span class="hidden sm:inline whitespace-nowrap">インスペクタ</span>
     </button>
 
-    <!-- 保存ステータス -->
-    <div class="hidden sm:flex shrink-0 items-center pl-1 pr-0.5 text-[11px] text-ink-subtle font-mono">
-      <div v-if="boardStore.isSaving" class="w-3 h-3 rounded-full border-2 border-brand border-t-transparent animate-spin" />
-      <Check v-else class="w-3.5 h-3.5 text-ok" title="自動保存済み" />
-    </div>
   </div>
 
   <!-- 統合「キャンバスに資料を追加」モーダル -->
@@ -450,3 +443,23 @@ function setTheme(theme: string) {
     </div>
   </Teleport>
 </template>
+
+<style scoped>
+@media (max-width: 639px) {
+  .canvas-dock {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    width: min(23rem, calc(100vw - 1rem));
+    gap: 2px;
+    padding: 5px;
+  }
+  .canvas-dock > button {
+    display: grid;
+    place-items: center;
+    height: 42px;
+    padding: 0;
+  }
+  .canvas-dock > button.hidden { display: none; }
+  .canvas-dock > button svg { width: 18px; height: 18px; }
+}
+</style>

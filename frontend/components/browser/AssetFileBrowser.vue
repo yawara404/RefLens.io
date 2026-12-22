@@ -20,7 +20,8 @@ import {
   CheckSquare,
   RotateCcw,
   X,
-  Sparkles,
+  Tags,
+  Hash,
   Tag,
   Loader2,
 } from 'lucide-vue-next'
@@ -647,10 +648,10 @@ const SOURCE_PILLS = [
             :class="auth.autoTagging
               ? 'bg-brand-soft text-brand border-brand/40 font-bold'
               : 'bg-canvas-bg text-ink-muted border-canvas-border hover:text-ink'"
-            :title="auth.autoTagging ? '自動AIタグ付け: ON（クリックでOFFに切替）' : '自動AIタグ付け: OFF（クリックでONに切替）'"
+            :title="auth.autoTagging ? '自動タグ付け: ON（クリックでOFFに切替）' : '自動タグ付け: OFF（クリックでONに切替）'"
             @click="auth.setAutoTagging(!auth.autoTagging)"
           >
-            <Sparkles class="w-3.5 h-3.5" :class="auth.autoTagging ? 'text-brand' : 'opacity-40'" />
+            <Tags class="w-3.5 h-3.5" :class="auth.autoTagging ? 'text-brand' : 'opacity-40'" />
             <span class="text-[10px] font-mono">{{ auth.autoTagging ? 'ON' : 'OFF' }}</span>
           </button>
           <button
@@ -764,16 +765,16 @@ const SOURCE_PILLS = [
               </div>
             </div>
 
-            <!-- AI予測・関連キーワード -->
+            <!-- 関連キーワード -->
             <div v-if="predictedSuggestions.length" class="p-2.5 space-y-1.5">
               <div class="flex items-center justify-between">
                 <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
-                  <Sparkles class="w-3 h-3 text-brand" />
-                  <span>AI予測キーワード</span>
+                  <Hash class="w-3 h-3 text-brand" />
+                  <span>関連キーワード</span>
                 </p>
                 <span v-if="isPredicting" class="text-[10px] text-brand flex items-center gap-1">
                   <Loader2 class="w-2.5 h-2.5 animate-spin" />
-                  <span>推論中</span>
+                  <span>検索中</span>
                 </span>
               </div>
               <div class="flex flex-wrap gap-1.5">
@@ -795,7 +796,7 @@ const SOURCE_PILLS = [
             <div v-if="popularAiTags.length" class="p-2.5 space-y-1.5">
               <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
                 <Tag class="w-3 h-3 text-brand" />
-                <span>人気のAI解析タグで絞り込み</span>
+                <span>よく使われているタグ</span>
               </p>
               <div class="flex flex-wrap gap-1.5 max-h-[120px] overflow-y-auto">
                 <button

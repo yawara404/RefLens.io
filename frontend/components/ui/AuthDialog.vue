@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue'
-import { UserPlus, LogIn, X, Sparkles } from 'lucide-vue-next'
+import { UserPlus, LogIn, X, Compass } from 'lucide-vue-next'
 import { useAuthStore } from '~/stores/authStore'
 import { useDialogA11y } from '~/composables/useDialogA11y'
 import PixivLoginFlow from '~/components/ui/PixivLoginFlow.vue'
@@ -189,7 +189,7 @@ async function continueAsGuest() {
             :disabled="auth.isSubmitting"
             @click="continueAsGuest"
           >
-            <Sparkles class="w-3.5 h-3.5" />
+            <Compass class="w-3.5 h-3.5" />
             ゲストとして使う
           </button>
           <p class="text-[10px] text-ink-subtle leading-relaxed text-center">

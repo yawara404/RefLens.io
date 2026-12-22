@@ -126,8 +126,20 @@
     @apply font-sans antialiased;
     background-color: var(--surface-base);
     color: var(--text-primary);
+    letter-spacing: 0.005em;
     overflow-y: auto;
     overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-feature-settings: "palt" 1;
+    letter-spacing: -0.015em;
+  }
+
+  .font-mono {
+    font-variant-numeric: tabular-nums;
   }
 
   /* 入力要素・ボタン・textarea 等は inherit して常にテーマ色に乗る */
@@ -331,4 +343,207 @@ img {
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--accent-default);
   outline-offset: 2px;
+}
+
+.workspace-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.625rem 0.375rem;
+  color: var(--text-subtle);
+  font: 600 0.6875rem/1.2 'JetBrains Mono', monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.demo-banner {
+  border-inline-start: 3px solid var(--accent-default);
+}
+
+@media (min-width: 1024px) {
+  .demo-banner::after {
+    content: '';
+    width: 6rem;
+    align-self: stretch;
+    margin: -.5rem -1rem -.5rem 0;
+    background: repeating-linear-gradient(114deg, transparent 0 7px, var(--accent-default) 7px 10px);
+    clip-path: polygon(30% 0, 100% 0, 100% 100%, 0 100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-nav a svg, .workspace-menu button svg {
+    transition: transform .2s cubic-bezier(.2, .8, .2, 1);
+  }
+  .workspace-nav a:hover svg { transform: translateY(-1.5px); }
+  .workspace-menu button:hover svg {
+    transform: translateX(1.5px);
+  }
+}
+
+/* =========================================================
+   メインビジュアル共通ビジュアル言語（操作画面への展開）
+   斜めハッチング・光学ドットマトリクス・照準レチクルを控えめに配置
+   ========================================================= */
+.studio-panel {
+  position: relative;
+  overflow: hidden;
+  border-inline-start: 2.5px solid var(--accent-default);
+}
+
+.studio-panel::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7.5rem;
+  height: 3.75rem;
+  pointer-events: none;
+  opacity: 0.28;
+  background-image: radial-gradient(var(--accent-default) 1px, transparent 1px);
+  background-size: 7px 7px;
+  clip-path: polygon(100% 0, 22% 0, 100% 100%);
+}
+
+.dark .studio-panel::after {
+  opacity: 0.22;
+}
+
+.studio-panel-pixiv {
+  position: relative;
+  overflow: hidden;
+  border-inline-start: 2.5px solid #0096fa;
+}
+
+.studio-panel-pixiv::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7.5rem;
+  height: 3.75rem;
+  pointer-events: none;
+  opacity: 0.25;
+  background-image: radial-gradient(#0096fa 1px, transparent 1px);
+  background-size: 7px 7px;
+  clip-path: polygon(100% 0, 22% 0, 100% 100%);
+}
+
+/* サジェスト等のドロップダウンを持つパネルでは overflow-visible を維持する装飾バリアント */
+.studio-frame {
+  position: relative;
+  border-inline-start: 2.5px solid var(--accent-default);
+}
+
+.studio-frame-pixiv {
+  position: relative;
+  border-inline-start: 2.5px solid #0096fa;
+}
+
+/* メインビジュアルの .kicker と呼応する斜めハッチング付きモノスペース見出し */
+:where(.studio-kicker) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--accent-default);
+  font: 600 0.65rem/1 'JetBrains Mono', monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.studio-kicker::before {
+  content: '';
+  width: 0.95rem;
+  height: 0.65rem;
+  flex-shrink: 0;
+  transform: skew(-24deg);
+  background: repeating-linear-gradient(to right, currentColor 0 3px, transparent 3px 6px);
+}
+
+.studio-kicker-pixiv {
+  color: #006bb5;
+}
+
+.dark .studio-kicker-pixiv {
+  color: #55c0ff;
+}
+
+/* =========================================================
+   スタジオ・サイドバー（ノイズのないソリッド階層デザイン）
+   ========================================================= */
+.studio-sidebar {
+  background-color: var(--surface-panel);
+}
+
+.sidebar-nav-item {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem;
+  padding: 0.5rem 0.625rem 0.5rem 0.875rem;
+  border-radius: 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-align: left;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-nav-item:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.sidebar-nav-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sidebar-nav-item.is-active {
+  background-color: var(--accent-soft);
+  color: var(--accent-default);
+  font-weight: 700;
+}
+
+.sidebar-nav-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0.25rem;
+  top: 0.425rem;
+  bottom: 0.425rem;
+  width: 3px;
+  border-radius: 9999px;
+  background-color: var(--accent-default);
+}
+
+.sidebar-folder-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.425rem 0.375rem 0.425rem 0.875rem;
+  border-radius: 0.625rem;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-folder-item:hover {
+  background-color: var(--surface-hover);
+}
+
+.sidebar-folder-item.is-active {
+  background-color: var(--accent-soft);
+}
+
+.sidebar-folder-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0.25rem;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  width: 3px;
+  border-radius: 9999px;
+  background-color: var(--accent-default);
 }

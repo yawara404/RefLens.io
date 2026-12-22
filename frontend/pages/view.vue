@@ -16,7 +16,7 @@ import {
   Info,
   Eye,
   Images,
-  Sparkles,
+  Hash,
   Trophy,
   Users,
   Menu,
@@ -161,7 +161,7 @@ const DURATION_OPTIONS = [
 ] as const
 
 const CATEGORIES = [
-  { id: 'recommended', label: 'おすすめ', hint: 'pixivおすすめ', icon: Sparkles, requiresAuth: false },
+  { id: 'recommended', label: 'おすすめ', hint: 'pixivおすすめ', icon: Compass, requiresAuth: false },
   { id: 'ranking', label: '人気', hint: 'デイリーランキング', icon: Trophy, requiresAuth: false },
   { id: 'following', label: 'フォロー', hint: 'フォロー中の作家の作品', icon: Users, requiresAuth: true },
   { id: 'saved', label: 'ブックマーク', hint: 'RefLensに保存したpixiv作品', icon: Bookmark, requiresAuth: false },
@@ -257,6 +257,9 @@ function applyFilters() {
 
 /** pixiv API の page パラメータ上限 */
 const MAX_PIXIV_PAGE = 100
+const showPager = computed(() =>
+  activeCategory.value !== 'saved' && (pixiv.currentPage.value > 1 || pixiv.hasNext.value),
+)
 
 /**
  * following / bookmarks はカーソル方式で、既知の次ページまでしか直接移動できない。
@@ -574,85 +577,85 @@ onUnmounted(() => {
 
 <template>
   <div class="h-app-screen overflow-hidden bg-canvas-bg text-ink flex flex-col antialiased">
-    <AppHeader class="shrink-0" />
+    <AppHeader />
 
     <!-- ワークスペース: サイドバー + メイン（検索バー・作品グリッド一体スクロール） -->
     <div class="flex-1 min-h-0 flex max-w-[1600px] w-full mx-auto overflow-hidden">
       <!-- サイドバー: ナビゲーション（モバイル）+ カテゴリ + 検索フィルタ -->
       <aside
-        class="shrink-0 overflow-y-auto overscroll-contain"
+        class="studio-sidebar shrink-0 overflow-y-auto overscroll-contain"
         :class="isSidebarOpen
           ? 'fixed inset-x-0 top-14 bottom-0 z-40 w-full h-[calc(100dvh-3.5rem)] bg-canvas-panel border-t border-canvas-border shadow-pop p-4 pb-10 md:static md:w-64 md:h-full md:border-t-0 md:border-r md:border-canvas-border md:bg-canvas-panel md:shadow-none md:p-0'
           : 'hidden md:block md:w-64 md:h-full md:border-r md:border-canvas-border md:bg-canvas-panel'"
         aria-label="pixivカテゴリ"
       >
-        <div class="md:p-3.5 space-y-4">
+        <div class="md:p-3 space-y-4">
           <div class="md:hidden pb-3 border-b border-canvas-border">
             <MobileNavLinks :show-site-links="true" />
           </div>
           <!-- カテゴリ -->
-          <nav class="space-y-1">
-            <p class="text-[10px] font-mono font-semibold text-ink-muted uppercase tracking-wider px-1.5 mb-1.5">
-              Browse
-            </p>
+          <nav class="workspace-menu space-y-0.5">
+            <p class="workspace-label">View (pixiv)</p>
             <button
               v-for="cat in CATEGORIES"
               :key="cat.id"
               type="button"
-              class="w-full flex items-center gap-2.5 px-3 py-2.5 md:py-2 rounded-xl text-xs transition-colors text-left"
-              :class="activeCategory === cat.id
-                ? 'bg-brand text-brand-fg font-bold shadow-sm'
-                : 'text-ink hover:bg-canvas-hover font-semibold'"
+              class="sidebar-nav-item"
+              :class="{ 'is-active': activeCategory === cat.id }"
               :disabled="isCategoryDisabled(cat)"
               :title="isCategoryDisabled(cat) ? 'Pixivに接続すると利用できます' : cat.hint"
               :aria-current="activeCategory === cat.id ? 'page' : undefined"
               @click="pickCategory(cat.id)"
             >
-              <component :is="cat.icon" class="w-4 h-4 shrink-0" :class="activeCategory === cat.id ? 'text-brand-fg' : 'text-ink-muted'" />
-              <span class="flex-1">{{ cat.label }}</span>
+              <span class="flex items-center gap-2.5 min-w-0">
+                <component :is="cat.icon" class="w-4 h-4 shrink-0" :class="activeCategory === cat.id ? 'text-brand' : 'text-ink-subtle'" />
+                <span class="truncate">{{ cat.label }}</span>
+              </span>
               <span
                 v-if="isCategoryDisabled(cat)"
-                class="text-[10px] shrink-0"
-                :class="activeCategory === cat.id ? 'text-brand-fg/80' : 'text-ink-muted'"
+                class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-canvas-bg shrink-0"
+                :class="activeCategory === cat.id ? 'text-brand' : 'text-ink-subtle'"
               >要ログイン</span>
             </button>
           </nav>
 
           <!-- 検索フィルタ（検索カテゴリのときだけ有効） -->
-          <div class="pt-3 border-t border-canvas-border space-y-3">
-            <p class="text-[10px] font-mono font-semibold text-ink-muted uppercase tracking-wider px-1.5 flex items-center gap-1">
-              <SlidersHorizontal class="w-3 h-3" />
-              Filters
+          <div class="pt-3 border-t border-canvas-border space-y-2.5">
+            <p class="workspace-label">
+              <span>Filters</span>
+              <SlidersHorizontal class="w-3 h-3 text-ink-subtle" />
             </p>
 
-            <fieldset :disabled="activeCategory !== 'search'" class="space-y-2.5 disabled:opacity-40">
+            <fieldset :disabled="activeCategory !== 'search'" class="space-y-2.5 px-1 disabled:opacity-40">
               <legend class="sr-only">ソート順</legend>
               <div>
-                <p class="text-[11px] font-medium text-ink-muted mb-1 px-1">並び順</p>
-                <div class="space-y-1">
+                <p class="text-[11px] font-semibold text-ink-muted mb-1.5 px-0.5">並び順</p>
+                <div class="grid grid-cols-3 gap-1 p-1 rounded-lg bg-canvas-bg border border-canvas-border">
                   <label
                     v-for="opt in SORT_OPTIONS"
                     :key="opt.id"
-                    class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs md:text-[11px] cursor-pointer hover:bg-canvas-hover transition-colors"
-                    :class="sortMode === opt.id ? 'text-brand font-bold bg-brand-soft/60' : 'text-ink font-medium'"
+                    class="relative flex items-center justify-center py-1.5 px-1 rounded-md text-[11px] cursor-pointer transition-colors text-center select-none"
+                    :class="sortMode === opt.id
+                      ? 'bg-canvas-panel text-brand font-bold shadow-2xs ring-1 ring-inset ring-canvas-border'
+                      : 'text-ink-muted hover:text-ink font-medium'"
                   >
                     <input
                       v-model="sortMode"
                       type="radio"
                       :value="opt.id"
-                      class="accent-[var(--accent-default)]"
+                      class="sr-only"
                       @change="applyFilters"
                     >
-                    {{ opt.label }}
+                    <span class="truncate">{{ opt.label }}</span>
                   </label>
                 </div>
               </div>
 
               <div>
-                <p class="text-[11px] font-medium text-ink-muted mb-1 px-1">投稿期間</p>
+                <p class="text-[11px] font-semibold text-ink-muted mb-1.5 px-0.5">投稿期間</p>
                 <select
                   v-model="durationMode"
-                  class="w-full bg-canvas-bg border border-canvas-border-strong rounded-xl px-2.5 py-2 text-xs md:text-[11px] font-medium text-ink focus:outline-none focus:border-pixiv transition-colors"
+                  class="w-full bg-canvas-bg hover:bg-canvas-hover border border-canvas-border rounded-lg px-2.5 py-1.5 text-xs md:text-[11px] font-medium text-ink focus:outline-none focus:border-pixiv transition-colors cursor-pointer"
                   aria-label="投稿期間"
                   @change="applyFilters"
                 >
@@ -665,28 +668,28 @@ onUnmounted(() => {
           </div>
 
           <!-- 接続状態 -->
-          <div class="pt-3 border-t border-canvas-border">
-            <p class="text-[10px] font-mono font-semibold text-ink-muted uppercase tracking-wider px-1.5 mb-1.5">
-              Account
+          <div class="pt-3 border-t border-canvas-border space-y-1.5">
+            <p class="workspace-label">
+              <span>Account</span>
             </p>
-            <div v-if="pixiv.isConnected.value" class="px-3 py-2.5 rounded-xl bg-canvas-bg border border-canvas-border-strong">
-              <div class="flex items-center gap-2">
+            <div v-if="pixiv.isConnected.value" class="mx-1 px-3 py-2.5 rounded-xl bg-canvas-bg border border-canvas-border">
+              <div class="flex items-center gap-2.5">
                 <PixivImage
                   v-if="pixiv.status.value?.account?.avatar_url"
                   :src="pixiv.proxyImage(pixiv.status.value.account.avatar_url)"
                   :alt="pixiv.accountName.value"
-                  class="w-6 h-6 rounded-full shrink-0"
+                  class="w-7 h-7 rounded-lg shrink-0 ring-1 ring-canvas-border"
                 />
-                <div class="min-w-0">
-                  <p class="text-xs font-semibold text-ink truncate">{{ pixiv.accountName.value }}</p>
-                  <p v-if="pixiv.status.value?.account?.account" class="text-[10px] text-ink-muted truncate">
+                <div class="min-w-0 flex-1">
+                  <p class="text-xs font-bold text-ink truncate">{{ pixiv.accountName.value }}</p>
+                  <p v-if="pixiv.status.value?.account?.account" class="text-[10px] font-mono text-ink-subtle truncate">
                     @{{ pixiv.status.value.account.account }}
                   </p>
                 </div>
               </div>
             </div>
-            <div v-else class="px-3 py-2.5 rounded-xl bg-canvas-bg border border-canvas-border-strong space-y-2">
-              <p class="text-xs text-ink leading-relaxed">
+            <div v-else class="mx-1 px-3 py-2.5 rounded-xl bg-canvas-bg border border-canvas-border space-y-2">
+              <p class="text-xs text-ink-muted leading-relaxed">
                 {{ pixiv.statusMessage.value || 'デモフィードを表示中' }}
               </p>
               <button
@@ -706,14 +709,15 @@ onUnmounted(() => {
       <main id="main-content" ref="viewMainRef" tabindex="-1" class="flex-1 min-h-0 overflow-y-auto px-3 sm:px-4 md:px-6 pt-2.5 sm:pt-4 pb-8 min-w-0 space-y-3 sm:space-y-4 focus:outline-none">
         <h1 class="sr-only">pixiv作品を探す・ライブラリやキャンバスへ保存</h1>
         <!-- 検索・カテゴリ・フィルタパネル（モバイルでも見切れず操作しやすい2段構成） -->
-        <section class="p-2.5 sm:p-3.5 rounded-2xl border border-canvas-border bg-canvas-panel space-y-2.5" aria-label="pixiv検索と絞り込み">
+        <section class="studio-frame-pixiv p-2.5 sm:p-3.5 rounded-2xl border border-canvas-border bg-canvas-panel space-y-2.5" aria-label="pixiv検索と絞り込み">
           <!-- 上段: ステータス + モーダル起動ボタン + 再読み込み -->
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-              <span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-pixiv text-white font-mono shrink-0">
+            <div class="hidden min-[365px]:flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span class="studio-kicker studio-kicker-pixiv hidden sm:inline-flex mr-0.5" aria-hidden="true">Pixiv</span>
+              <span class="hidden min-[365px]:inline sm:hidden px-2 py-0.5 rounded-md text-[11px] font-bold bg-pixiv text-white font-mono shrink-0">
                 pixiv
               </span>
-              <span class="text-xs font-bold text-ink truncate">
+              <span class="hidden sm:inline text-xs font-bold text-ink truncate">
                 {{ activeCategoryLabel }}
               </span>
               <span
@@ -725,7 +729,7 @@ onUnmounted(() => {
               </span>
             </div>
 
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div class="flex items-center gap-1.5 shrink-0 ml-auto">
               <button
                 v-if="activeCategory !== 'saved'"
                 type="button"
@@ -770,8 +774,8 @@ onUnmounted(() => {
               <input
                 v-model="searchInput"
                 type="search"
-                :placeholder="activeCategory === 'saved' ? '保存済みpixivを検索 (タグ・作者)...' : 'pixivサジェスト検索 (「女の子」「初音ミク」「風景」など)...'"
-                class="w-full bg-canvas-card border border-canvas-border rounded-xl pl-8 pr-20 py-1.5 sm:py-2 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-pixiv transition-colors"
+                :placeholder="activeCategory === 'saved' ? '保存した作品を検索' : 'キーワードやタグで検索'"
+                class="w-full min-h-10 bg-canvas-card border border-canvas-border rounded-xl pl-8 pr-20 py-1.5 sm:py-2 text-xs text-ink placeholder:text-ink-subtle focus:outline-none focus:border-pixiv transition-colors"
                 aria-label="pixiv作品を検索"
                 @focus="isSuggestOpen = true"
                 @input="isSuggestOpen = true"
@@ -820,16 +824,16 @@ onUnmounted(() => {
                   </div>
                 </div>
 
-                <!-- AI予測・関連キーワード (Ollama / 辞書) -->
+                <!-- 関連キーワード -->
                 <div v-if="predictedSuggestions.length" class="p-2.5 space-y-1.5">
                   <div class="flex items-center justify-between">
                     <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
-                      <Sparkles class="w-3 h-3 text-pixiv" />
-                      <span>AI予測・関連キーワード</span>
+                      <Hash class="w-3 h-3 text-pixiv" />
+                      <span>関連キーワード</span>
                     </p>
                     <span v-if="isPredicting" class="text-[10px] text-pixiv flex items-center gap-1">
                       <Loader2 class="w-2.5 h-2.5 animate-spin" />
-                      <span>予測中</span>
+                      <span>検索中</span>
                     </span>
                   </div>
                   <div class="flex flex-wrap gap-1.5">
@@ -850,8 +854,8 @@ onUnmounted(() => {
               <template v-else>
                 <div class="p-3 space-y-2">
                   <p class="text-[10px] font-bold uppercase tracking-wider text-ink-muted flex items-center gap-1">
-                    <Sparkles class="w-3 h-3 text-pixiv" />
-                    <span>人気のpixivイラストタグで検索</span>
+                    <Tag class="w-3 h-3 text-pixiv" />
+                    <span>よく検索されるpixivタグ</span>
                   </p>
                   <div class="flex flex-wrap gap-1.5">
                     <button
@@ -890,7 +894,7 @@ onUnmounted(() => {
 
       <!-- クイックページ送り（上部: ページ移動直後でもスクロールせずに続けて移動できる） -->
       <div
-        v-if="activeCategory !== 'saved' && (pixiv.items.value.length || pixiv.isLoading.value)"
+        v-if="showPager"
         class="flex items-center justify-end"
       >
         <PixivPager
@@ -908,11 +912,20 @@ onUnmounted(() => {
 
       <!-- 通知バー -->
       <div
-        v-if="activeCategory !== 'saved' && pixiv.notice.value"
-        class="mb-4 flex items-start gap-2 p-3 rounded-xl border border-canvas-border bg-canvas-card"
+        v-if="activeCategory !== 'saved' && !pixiv.feedError.value && (pixiv.isDemoFeed.value || pixiv.notice.value)"
+        class="flex items-center gap-2 px-3 py-2 rounded-xl border border-canvas-border bg-canvas-card"
       >
         <Info class="w-3.5 h-3.5 text-ink-subtle shrink-0 mt-px" />
-        <p class="text-[11px] text-ink-muted leading-relaxed">{{ pixiv.notice.value }}</p>
+        <template v-if="pixiv.isDemoFeed.value && !pixiv.isConnected.value">
+          <p class="flex-1 text-xs text-ink-muted leading-relaxed">サンプル作品を表示中です。</p>
+          <button
+            v-if="pixiv.canConnect.value"
+            type="button"
+            class="text-xs font-bold text-brand hover:underline"
+            @click="pixiv.connect()"
+          >pixivに接続</button>
+        </template>
+        <p v-else class="text-xs text-ink-muted leading-relaxed">{{ pixiv.notice.value }}</p>
       </div>
 
       <!-- RefLensに保存したブックマーク -->
@@ -1105,11 +1118,11 @@ onUnmounted(() => {
 
           <!-- 情報 -->
           <div class="p-2.5 bg-canvas-card space-y-1.5 flex-1 flex flex-col">
-            <h3 class="text-[11px] font-bold text-ink line-clamp-2 leading-snug" :title="item.title">
+            <h3 class="text-xs sm:text-[13px] font-bold text-ink line-clamp-2 leading-relaxed" :title="item.title">
               {{ item.title }}
             </h3>
 
-            <div class="flex items-center gap-1.5 text-[10px] font-medium text-ink-muted">
+            <div class="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
               <PixivImage
                 v-if="item.author_avatar"
                 :src="item.author_avatar"
@@ -1125,7 +1138,8 @@ onUnmounted(() => {
                 v-for="tag in item.tags.slice(0, 3)"
                 :key="tag"
                 type="button"
-                class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-canvas-raised text-ink border border-canvas-border hover:text-pixiv hover:border-pixiv transition-colors truncate max-w-[90px]"
+                :title="tag"
+                class="px-1.5 py-1 rounded text-[11px] font-medium bg-canvas-raised text-ink border border-canvas-border hover:text-pixiv hover:border-pixiv transition-colors truncate max-w-full"
                 @click.stop="searchInput = tag; submitSearch()"
               >
                 #{{ tag }}
@@ -1136,7 +1150,7 @@ onUnmounted(() => {
       </div>
 
       <!-- ページ送り（ページ番号・最初へ・ページ指定に対応） -->
-      <div v-if="activeCategory !== 'saved' && pixiv.items.value.length" class="mt-6 flex flex-col items-center gap-2">
+      <div v-if="showPager" class="mt-6 flex flex-col items-center gap-2">
         <PixivPager
           :page="pixiv.currentPage.value"
           :has-next="pixiv.hasNext.value"

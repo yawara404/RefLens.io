@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import {
   LogIn, LogOut, Pencil, Unlink, Check, Save, AlertCircle, ExternalLink,
-  User, Instagram, Compass, ChevronRight, Sparkles
+  User, Instagram, Compass, ChevronRight, Tags
 } from 'lucide-vue-next'
 import { useAuthStore } from '~/stores/authStore'
 import { useToast } from '~/composables/useToast'
@@ -208,22 +208,23 @@ function handleUsernameChange(e: Event) {
 
       <!-- リファレンス機能設定 -->
       <section
-        class="rounded-2xl border border-canvas-border bg-canvas-panel p-5 sm:p-6"
+        class="studio-panel rounded-2xl border border-canvas-border bg-canvas-panel p-5 sm:p-6"
         aria-labelledby="account-preferences-heading"
       >
+        <span class="studio-kicker mb-1.5">Preferences</span>
         <h2 id="account-preferences-heading" class="text-sm font-bold text-ink flex items-center gap-2">
-          <Sparkles class="w-4 h-4 text-brand" />
+          <Tags class="w-4 h-4 text-brand" />
           <span>リファレンス設定</span>
         </h2>
         <p class="mt-1 text-[11px] text-ink-subtle">
-          資料取り込み時の自動処理やAI解析の動作を設定します。
+          資料取り込み時の自動タグ付けや視覚解析の動作を設定します。
         </p>
 
         <div class="mt-4 pt-4 border-t border-canvas-border flex items-center justify-between gap-4">
           <div class="space-y-0.5 min-w-0 flex-1">
-            <p class="text-xs font-bold text-ink">自動AIタグ付け</p>
+            <p class="text-xs font-bold text-ink">自動タグ付け・構造解析</p>
             <p class="text-[11px] text-ink-muted leading-relaxed">
-              URL追加、pixiv取り込み、画像アップロード時に、AIが自動で構図・ライティング・属性タグを解析・付与します。
+              URL追加、pixiv取り込み、画像アップロード時に、自動で構図・ライティング・属性タグを解析・付与します。
             </p>
           </div>
           <button

@@ -10,7 +10,7 @@ import {
   Trash2,
   ChevronUp,
   ChevronDown,
-  Sparkles,
+  ScanEye,
   ExternalLink,
   Copy,
   Maximize2,
@@ -359,8 +359,8 @@ onUnmounted(() => {
           role="menuitem"
           @click="run(() => emit('open-insight'))"
         >
-          <Sparkles class="w-3.5 h-3.5 text-brand" />
-          <span>AI 解析を開く</span>
+          <ScanEye class="w-3.5 h-3.5 text-brand" />
+          <span>インスペクタを開く</span>
         </button>
 
         <a

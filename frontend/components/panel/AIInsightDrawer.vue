@@ -2,7 +2,7 @@
 import { ref, computed } from 'vue'
 import {
   X,
-  Sparkles,
+  ScanEye,
   Compass,
   Sun,
   UserCheck,
@@ -98,24 +98,24 @@ const SECTIONS = [
     aria-label="AI解析サイドバー"
   >
     <!-- ヘッダー -->
-    <div class="p-3.5 border-b border-canvas-border flex items-center justify-between shrink-0">
-      <div class="flex items-center gap-2">
-        <div class="p-1.5 rounded-lg bg-brand-soft text-brand">
-          <Sparkles class="w-4 h-4" />
+    <div class="studio-panel p-3.5 border-b border-canvas-border flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="p-1.5 rounded-lg bg-brand-soft text-brand border border-brand/20">
+          <ScanEye class="w-4 h-4" />
         </div>
         <div>
-          <h2 class="text-xs font-semibold text-ink">RefLens Vision AI</h2>
-          <p class="text-[10px] text-ink-subtle">マルチモーダル視覚解析</p>
+          <span class="studio-kicker mb-0.5">Inspector</span>
+          <h2 class="text-xs font-bold text-ink">資料インスペクタ</h2>
         </div>
       </div>
 
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1 relative z-10">
         <button
           type="button"
           class="p-1.5 rounded-lg text-ink-muted hover:text-ink hover:bg-canvas-hover transition-colors disabled:opacity-50"
           :class="isReanalyzing ? 'animate-spin' : ''"
-          title="AI解析を再実行"
-          aria-label="AI解析を再実行"
+          title="資料解析を再実行"
+          aria-label="資料解析を再実行"
           :disabled="isReanalyzing || !props.item"
           @click="handleReanalyze"
         >
@@ -218,26 +218,26 @@ const SECTIONS = [
 
       <!-- 未解析 -->
       <div v-else class="py-12 text-center space-y-3">
-        <Sparkles class="w-7 h-7 text-ink-subtle mx-auto" />
-        <p class="text-xs text-ink-muted">この画像のAI解析はまだ完了していません。</p>
+        <ScanEye class="w-7 h-7 text-ink-subtle mx-auto" />
+        <p class="text-xs text-ink-muted">この資料の構造解析はまだ実行されていません。</p>
         <button
           type="button"
-          class="px-3.5 py-1.5 rounded-lg bg-brand text-brand-fg text-xs font-medium hover:bg-brand-hover transition-colors"
+          class="px-3.5 py-1.5 rounded-lg bg-brand text-brand-fg text-xs font-bold hover:bg-brand-hover transition-colors"
           @click="handleReanalyze"
         >
-          今すぐAIスキャンを実行
+          解析を実行する
         </button>
       </div>
     </div>
 
     <!-- 未選択 -->
     <div v-else class="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3">
-      <div class="p-3 rounded-full bg-canvas-card text-ink-subtle">
-        <Sparkles class="w-6 h-6" />
+      <div class="p-3 rounded-xl bg-canvas-card border border-canvas-border text-ink-subtle">
+        <ScanEye class="w-6 h-6" />
       </div>
       <p class="text-xs text-ink-muted leading-relaxed">
-        キャンバス上の画像を選択すると、<br>
-        構図・光・衣装のAI詳細解析が表示されます。
+        キャンバス上の資料を選択すると、<br>
+        構図・配色・ライティング・衣装構造を確認できます。
       </p>
     </div>
   </aside>

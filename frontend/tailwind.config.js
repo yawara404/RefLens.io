@@ -18,8 +18,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Outfit', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+        sans: ['"Space Grotesk"', '"IBM Plex Sans JP"', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['"Space Grotesk"', '"IBM Plex Sans JP"', 'system-ui', 'sans-serif'],
+        mono: ['"JetBrains Mono"', 'ui-monospace', 'monospace'],
       },
 
       colors: {
@@ -57,8 +58,8 @@ export default {
           fg: token('accent-fg'),
         },
         pixiv: {
-          DEFAULT: '#0096fa',
-          hover: '#0086df',
+          DEFAULT: '#006bb5',
+          hover: '#005694',
           soft: token('pixiv-soft'),
         },
         instagram: {
@@ -93,9 +94,10 @@ export default {
       },
 
       borderRadius: {
-        xl: '0.75rem',
-        '2xl': '1rem',
-        '3xl': '1.5rem',
+        lg: '0.375rem',
+        xl: '0.5rem',
+        '2xl': '0.625rem',
+        '3xl': '0.75rem',
       },
 
       animation: {

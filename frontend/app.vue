@@ -102,11 +102,7 @@ onUnmounted(() => {
     >
       メインコンテンツへ移動
     </a>
-    <noscript>
-      <div class="border-b border-amber-500/40 bg-amber-50 px-4 py-2 text-center text-xs font-semibold text-amber-900">
-        RefLens.io の編集・キャンバス操作には JavaScript が必要です。ブラウザの設定で JavaScript を有効にしてください。
-      </div>
-    </noscript>
+    <noscript class="block bg-amber-50 text-center text-xs font-semibold text-amber-900">RefLens.io の編集・キャンバス操作には JavaScript が必要です。ブラウザの設定で JavaScript を有効にしてください。</noscript>
     <NuxtRouteAnnouncer />
     <NuxtPage />
 

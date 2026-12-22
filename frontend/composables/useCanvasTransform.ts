@@ -94,10 +94,11 @@ export function useCanvasTransform(options?: { minZoom?: number; maxZoom?: numbe
     const boundingW = Math.max(1, maxX - minX)
     const boundingH = Math.max(1, maxY - minY)
 
-    // 狭い画面では余白を小さくして尽可能広く表示する
-    const pad = Math.min(padding, Math.min(containerRect.width, containerRect.height) * 0.15)
-    const availableW = Math.max(1, containerRect.width - pad * 2)
-    const availableH = Math.max(1, containerRect.height - pad * 2)
+    // 上下の操作バーを避けつつ、縦長の画面では横幅を広く使う。
+    const horizontalPad = Math.min(padding, containerRect.width * 0.06)
+    const verticalPad = Math.min(padding, containerRect.height * 0.2)
+    const availableW = Math.max(1, containerRect.width - horizontalPad * 2)
+    const availableH = Math.max(1, containerRect.height - verticalPad * 2)
 
     const targetZoom = Math.min(
       1.5,

@@ -438,16 +438,17 @@ onMounted(() => {
     <AppHeader />
     <h1 class="sr-only">{{ boardStore.currentBoard?.title || 'キャンバス' }}</h1>
 
-    <nav aria-label="キャンバスタブ" class="z-20 flex shrink-0 items-center gap-1 border-b border-canvas-border bg-canvas-panel px-2 sm:px-3">
+    <nav aria-label="キャンバスタブ" class="z-20 flex shrink-0 items-center gap-2 border-b border-canvas-border bg-canvas-panel px-2.5 sm:px-4">
+      <span class="studio-kicker hidden lg:inline-flex shrink-0 pr-1.5 border-r border-canvas-border py-1" aria-hidden="true">Boards</span>
       <div ref="tabListRef" class="flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain no-scrollbar py-1">
         <div
           v-for="tab in tabs"
           :key="tab.id"
           :data-tab-id="tab.id"
-          class="group flex h-11 w-44 shrink-0 items-center rounded-lg border transition-all sm:h-9 sm:w-56"
+          class="group flex h-10 w-44 shrink-0 items-center rounded-lg border transition-all sm:h-8.5 sm:w-56"
           :class="[
             tab.id === boardId
-              ? 'border-brand bg-brand-soft text-brand'
+              ? 'border-brand bg-brand-soft text-brand shadow-2xs'
               : 'border-transparent text-ink-muted hover:bg-canvas-hover hover:text-ink',
             draggingTabId === tab.id ? 'opacity-60 ring-2 ring-brand/40' : '',
           ]"
@@ -536,7 +537,7 @@ onMounted(() => {
           <button v-if="loadError" type="button" class="inline-flex items-center gap-2 rounded-xl bg-brand px-4 py-2.5 text-xs font-bold text-brand-fg hover:bg-brand-hover" @click="init">
             <RefreshCw class="w-3.5 h-3.5" aria-hidden="true" />再試行
           </button>
-          <NuxtLink v-if="loadError" to="/" class="text-xs text-brand underline underline-offset-4">資料ライブラリに戻る</NuxtLink>
+          <NuxtLink v-if="loadError" :to="auth.isAuthenticated ? '/' : '/?demo=1'" class="text-xs text-brand underline underline-offset-4">資料ライブラリに戻る</NuxtLink>
         </div>
         <div v-if="boardReady && auth.isAuthenticated" class="absolute bottom-32 right-3 z-20 floating-bar rounded-xl px-2.5 py-1.5 text-[11px] text-ink-muted flex items-center gap-1.5" role="status" aria-live="polite" aria-atomic="true">
           <Loader2 v-if="boardStore.isSaving" class="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -552,11 +553,12 @@ onMounted(() => {
             v-if="!boardStore.isBrowserOpen"
             type="button"
             class="pointer-events-auto floating-bar px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-bold text-ink hover:text-brand transition-colors shrink-0 shadow-sm whitespace-nowrap"
+            aria-label="ブックマークブラウザを開く"
             title="ブックマークブラウザを開く [B]"
             @click="toggleBookmarkBrowser"
           >
             <Bookmark class="w-3.5 h-3.5 text-brand shrink-0" />
-            <span>ブックマーク</span>
+            <span class="hidden min-[375px]:inline">ブックマーク</span>
             <span class="px-1.5 py-0.2 rounded-full bg-canvas-bg border border-canvas-border text-[10px] font-mono text-ink-muted shrink-0">
               {{ boardStore.bookmarks.length }}
             </span>

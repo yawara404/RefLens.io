@@ -64,20 +64,16 @@ onUnmounted(() => {
       <span class="hidden md:inline w-14 h-3 rounded bg-canvas-hover" />
     </div>
 
-    <!-- 未ログイン: デモバッジ + ログインボタン -->
-    <div v-else-if="!auth.isAuthenticated" class="flex items-center gap-1.5">
-      <span class="hidden lg:inline-flex px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-        DEMO
-      </span>
+    <div v-else-if="!auth.isAuthenticated">
       <button
         type="button"
-        class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-brand text-brand-fg hover:bg-brand-hover transition-colors shadow-2xs cursor-pointer"
+        class="flex items-center gap-1.5 px-2.5 lg:px-4 h-9 rounded-lg text-xs font-bold bg-brand text-brand-fg hover:bg-brand-hover transition-colors shadow-2xs cursor-pointer"
         title="ログイン / アカウント作成"
         @click="isDialogOpen = true"
       >
         <LogIn class="w-3.5 h-3.5" />
-        <span class="hidden md:inline">ログイン / 登録</span>
-        <span class="md:hidden">ログイン</span>
+        <span class="hidden lg:inline">ログイン / 登録</span>
+        <span class="lg:hidden">ログイン</span>
       </button>
     </div>
 
@@ -104,7 +100,7 @@ onUnmounted(() => {
         >
           {{ auth.initials }}
         </span>
-        <span class="hidden lg:inline text-xs font-bold text-ink max-w-[140px] truncate">
+        <span class="hidden lg:inline text-xs font-bold text-ink max-w-[96px] truncate">
           {{ auth.displayName }}
         </span>
         <ChevronDown

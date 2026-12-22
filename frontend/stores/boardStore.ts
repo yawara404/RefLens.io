@@ -43,6 +43,9 @@ export const useBoardStore = defineStore('board', {
 
     /** fetchBookmarks の発行順。古い応答が新しい結果を上書きしないようにする */
     bookmarkRequestSeq: 0,
+    folderRequestSeq: 0,
+    bookmarkLoadFailed: false,
+    folderLoadFailed: false,
 
     // キャンバスからブックマークブラウザへのドラッグドロップ連携
     dragOverFolderName: null as string | null,
@@ -201,6 +204,14 @@ export const useBoardStore = defineStore('board', {
     },
 
     resetWorkspace() {
+      this.bookmarkRequestSeq++
+      this.folderRequestSeq++
+      this.bookmarks = []
+      this.folders = []
+      this.quickLookItem = null
+      this.hasLoadedBookmarks = false
+      this.bookmarkLoadFailed = false
+      this.folderLoadFailed = false
       this.boardRequestSeq++
       this.currentBoard = null
       this.items = []
@@ -324,16 +335,24 @@ export const useBoardStore = defineStore('board', {
         if (seq !== this.bookmarkRequestSeq) return
         this.bookmarks = res || []
         this.hasLoadedBookmarks = true
+        this.bookmarkLoadFailed = false
       } catch (e) {
         if (seq !== this.bookmarkRequestSeq) return
+        this.bookmarkLoadFailed = true
         console.error('Failed to fetch bookmarks:', e)
       }
     },
 
     async fetchFolders() {
+      const seq = ++this.folderRequestSeq
       try {
-        this.folders = (await $fetch<FolderItem[]>(this.api('/bookmarks/folders'))) || []
+        const folders = await $fetch<FolderItem[]>(this.api('/bookmarks/folders'))
+        if (seq !== this.folderRequestSeq) return
+        this.folders = folders || []
+        this.folderLoadFailed = false
       } catch (e) {
+        if (seq !== this.folderRequestSeq) return
+        this.folderLoadFailed = true
         console.error('Failed to fetch folders:', e)
       }
     },
